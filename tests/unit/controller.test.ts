@@ -846,6 +846,21 @@ describe('export flow', () => {
     });
   });
 
+  it('a cancel while the file is being saved does not claim the old file is intact', async () => {
+    const t = exportSetup({ fileStreamSave: true });
+    t.sink.finish.mockImplementation(() => new Promise(() => {}));
+    t.ctl.dispatch({ type: 'export' });
+    await flush();
+    t.resolve();
+    await flush();
+    expect(t.sink.finish).toHaveBeenCalled();
+    t.ctl.dispatch({ type: 'cancel' });
+    const state = t.ctl.getState();
+    if (state.kind !== 'prepare') throw new Error('expected prepare');
+    expect(state.notice?.message).toContain('may hold the finished export');
+    expect(state.notice?.message).not.toContain('keeps its contents');
+  });
+
   it('checks the conversion before opening the save picker', async () => {
     const t = exportSetup({ fileStreamSave: true });
     t.ctl.dispatch({ type: 'export' });

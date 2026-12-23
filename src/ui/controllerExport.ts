@@ -30,8 +30,8 @@ import { describeAudioWritten, describeWritten } from './exportDescription';
 import type { AppDeps, AppState, Loaded, Notice } from './controllerTypes';
 
 const isAbortError = (err: unknown) => err instanceof DOMException && err.name === 'AbortError';
-export const PARTIAL_FILE =
-  'A new file may be left empty. An existing file you chose keeps its contents.';
+const PARTIAL_FILE = 'A new file may be left empty. An existing file you chose keeps its contents.';
+const MAYBE_SAVED = 'The file was already being saved, so it may hold the finished export.';
 
 /** What differs between the Shrink and audio exports; startExport runs the rest for both. */
 interface ExportSpec {
@@ -61,6 +61,9 @@ export function createExportFlow(
 ) {
   let exportToken = 0;
   let cancelExport: (() => void) | undefined;
+  // Set once the output starts to replace the chosen file; a cancel can no longer undo that.
+  let committing = false;
+  const leftover = () => (committing ? MAYBE_SAVED : PARTIAL_FILE);
 
   function cancel(): void {
     exportToken++;
@@ -184,11 +187,14 @@ export function createExportFlow(
           }
         },
       });
+      committing = false;
       cancelExport = () => {
         void sink.abort();
         void job.cancel();
       };
       await job.done;
+      if (token !== exportToken) return;
+      committing = true;
       const blob = await sink.finish();
       if (token !== exportToken) return;
       cancelExport = undefined;
@@ -211,11 +217,11 @@ export function createExportFlow(
       if (plan.kind === 'file-stream') await sink.abort();
       if (token !== exportToken) return;
       cancelExport = undefined;
-      const partial = plan.kind === 'file-stream' ? ` ${PARTIAL_FILE}` : '';
+      const partial = plan.kind === 'file-stream' ? ` ${leftover()}` : '';
       if (err instanceof ConversionCanceledError) {
         toPrepare(
           base,
-          partial ? { tone: 'info', title: 'Export cancelled', message: PARTIAL_FILE } : undefined,
+          partial ? { tone: 'info', title: 'Export cancelled', message: leftover() } : undefined,
         );
       } else if (err instanceof ConversionInvalidError) {
         toPrepare(base, {
@@ -280,6 +286,7 @@ export function createExportFlow(
     }
     base = withPreviewCopy(base);
     const controller = new AbortController();
+    committing = false;
     cancelExport = () => {
       controller.abort();
       void sink.abort();
@@ -316,6 +323,7 @@ export function createExportFlow(
         base.settings.cutFade,
       );
       if (token !== exportToken) return;
+      committing = true;
       const blob = await sink.finish(bytes);
       if (token !== exportToken) return;
       cancelExport = undefined;
@@ -457,5 +465,5 @@ export function createExportFlow(
       return fallback();
     }
   }
-  return { startExport, cancel, supersede };
+  return { startExport, cancel, supersede, leftover };
 }

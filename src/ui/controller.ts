@@ -8,7 +8,7 @@ import { normalizeAudioProcessing } from '../core/audioProcess';
 import { normalizeAudioMix, type AddedAudio, type AudioMix } from '../core/audioMix';
 import { readAddedAudio } from '../core/addedAudio';
 import { resolveRequest } from './controllerRequest';
-import { createExportFlow, PARTIAL_FILE } from './controllerExport';
+import { createExportFlow } from './controllerExport';
 import { createSourceLoader } from './controllerSource';
 import { createOverlayLoader } from './controllerOverlay';
 import { audioMixSource, inputOf, smallerFor, validateSettings } from './controllerSettings';
@@ -374,7 +374,7 @@ export function createController(
           toPrepare(
             from,
             from.sinkKind === 'file-stream'
-              ? { tone: 'info', title: 'Export cancelled', message: PARTIAL_FILE }
+              ? { tone: 'info', title: 'Export cancelled', message: exportFlow.leftover() }
               : undefined,
           );
         }
