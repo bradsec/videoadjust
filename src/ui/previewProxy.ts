@@ -3,6 +3,7 @@ import type { AppAction, AppState } from './controller';
 import { el } from './dom';
 import { mountPreviewNotices, previewSoundUnavailable } from './previewNotices';
 import { createAppendQueue } from './previewStream';
+import { toast } from './toast';
 
 /** Seconds of streamed copy buffered before playback starts. */
 const START_AFTER_SEC = 2;
@@ -214,6 +215,21 @@ export function mountPreviewProxy(
       if (type && typeof MediaSource === 'function' && MediaSource.isTypeSupported(type))
         void openStream(type).then(convert, failed);
       else convert();
+    },
+    /** Pauses at a source time, or says why when the copy made so far does not hold it. */
+    jump(time: number) {
+      const { buffered } = video;
+      let ready = stream ? false : video.readyState > 0;
+      if (stream?.started)
+        for (let i = 0; i < buffered.length; i++)
+          ready ||= time >= buffered.start(i) && time < buffered.end(i);
+      if (!ready) {
+        toast('The preview does not have that part of the video yet. Try again when it is ready.');
+        return;
+      }
+      video.pause();
+      // Browsers can round a seek down, which would land in the caption or cut that ends here.
+      video.currentTime = time > 0 ? time + 0.0001 : 0;
     },
     destroy() {
       destroyed = true;

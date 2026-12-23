@@ -1664,6 +1664,46 @@ it('resetAll releases the watermark and ignores a pending watermark decode', asy
   }
 });
 
+it('keeps the image overlay off when it is turned off while its image decodes', async () => {
+  const image = { width: 4, height: 4, close: vi.fn() } as unknown as ImageBitmap;
+  let finish!: (image: ImageBitmap) => void;
+  vi.stubGlobal(
+    'createImageBitmap',
+    vi.fn(
+      () =>
+        new Promise<ImageBitmap>((resolve) => {
+          finish = resolve;
+        }),
+    ),
+  );
+  try {
+    const { ctl, pending } = setup();
+    ctl.dispatch({ type: 'pick', file: fakeFile('clip.mp4') });
+    await flush();
+    pending[0]!.resolve();
+    await flush();
+    const enable = (enabled: boolean) => {
+      const state = ctl.getState();
+      if (state.kind !== 'prepare') throw new Error('not prepared');
+      const overlays = defaultOverlays();
+      overlays.image.enabled = enabled;
+      ctl.dispatch({ type: 'setSettings', value: { ...state.settings, overlays } });
+    };
+    enable(true);
+    const file = { ...fakeFile('mark.png'), type: 'image/png' } as File;
+    ctl.dispatch({ type: 'setOverlayImage', file });
+    enable(false);
+    finish(image);
+    await flush();
+    expect(ctl.getState()).toMatchObject({
+      overlayAssets: { image },
+      settings: { overlays: { image: { enabled: false } } },
+    });
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
 it('counts settings on hidden tabs and disabled effect settings', () => {
   const ctl = createController({} as AppDeps, () => {});
   const source = {

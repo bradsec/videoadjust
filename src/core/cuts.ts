@@ -2,7 +2,7 @@ export type Cut = { start: number; end: number };
 export type Trim = { start: number; end: number };
 
 const MIN_CUT = 0.1;
-const MAX_CUTS = 20;
+export const MAX_CUTS = 20;
 
 export function boundCuts(cuts: readonly Cut[] | undefined, duration: number): Cut[] {
   return (cuts ?? [])
@@ -35,6 +35,18 @@ export function normalizeCuts(cuts: readonly Cut[] | undefined, trim: Trim): Cut
     removed -= cut.end - cut.start;
   }
   return merged;
+}
+
+/** False when the cuts together leave too little of the trim, so normalizeCuts drops some. */
+export function cutsFit(trim: Trim, cuts: readonly Cut[]): boolean {
+  const applied = normalizeCuts(cuts, trim);
+  return cuts.every((cut) => {
+    const start = Math.max(trim.start, cut.start);
+    const end = Math.min(trim.end, cut.end);
+    return (
+      end - start < MIN_CUT - 1e-9 || applied.some((item) => item.start <= start && item.end >= end)
+    );
+  });
 }
 
 export function keptRanges(trim: Trim, cuts?: readonly Cut[]): Cut[] {

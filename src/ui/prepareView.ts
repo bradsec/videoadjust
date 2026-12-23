@@ -34,7 +34,13 @@ import {
   theaterToggle,
 } from './viewSummaries';
 import { showPanel, type PreparePanel } from './preparePanel';
-import { previewThumbnails, onSpace, frameOutput, exportOriginalFrame } from './prepareMedia';
+import {
+  previewThumbnails,
+  onSpace,
+  frameOutput,
+  livePreviewSettings,
+  exportOriginalFrame,
+} from './prepareMedia';
 
 type Of<K extends AppState['kind']> = Extract<AppState, { kind: K }>;
 interface Mounted {
@@ -53,6 +59,8 @@ export function renderPrepare(
   const onResetAll = () => {
     // Rebuild local drafts and remembered resolution alongside the controller defaults.
     shownTool = undefined;
+    captionPanel.cancelImport();
+    overlayPanel.clearImageFile();
     dispatch({ type: 'resetAll' });
     toast('All settings reset to automatic defaults.', 'success');
     // Reset all is now disabled, so focus the count that reports the new state.
@@ -105,8 +113,11 @@ export function renderPrepare(
   const patch = (value: Partial<Settings>) =>
     dispatch({ type: 'setSettings', value: { ...current.settings, ...value } });
   const fitPanel = mountFitPanel((fit) => patch({ fit }));
-  const captionPanel = mountCaptionPanel(video, state.source.durationSec, (captions) =>
-    patch({ captions }),
+  const captionPanel = mountCaptionPanel(
+    video,
+    state.source.durationSec,
+    (captions) => patch({ captions }),
+    previewProxy.jump,
   );
   settingsHost.append(panelHost, fitPanel.node);
   settingsHost.append(audioDetails, colourDetails, styleDetails, overlayDetails, captionPanel.node);
@@ -170,6 +181,7 @@ export function renderPrepare(
   let panel: PreparePanel['panel'] | undefined;
   const thumbnailsForSource = pictureFrames.thumbnails;
   let previewPlayable = proxyWanted || canPlaySource(video, state.source);
+  captionPanel.setPreviewPlayable(previewPlayable);
   let cropEditor: ReturnType<typeof mountCropEditor> | undefined;
   let overlayEditor: ReturnType<typeof mountOverlayEditor> | undefined;
   let livePreview: ReturnType<typeof mountLivePreview> | undefined;
@@ -188,6 +200,7 @@ export function renderPrepare(
     previewPlayable,
     onChange: (value) => dispatch({ type: 'setTrim', value }),
     onCutsChange: (value) => dispatch({ type: 'setCuts', value }),
+    onJump: previewProxy.jump,
   });
   let normalizationDb = 0;
   const waveform = mountMixWaveform(
@@ -223,6 +236,7 @@ export function renderPrepare(
     previewNote.hidden = false;
     editSection.hidden = true;
     trim.setPreviewPlayable(false);
+    captionPanel.setPreviewPlayable(false);
     cropEditor?.setPlayable(false);
     overlayEditor?.setPlayable(false);
     livePreview?.destroy();
@@ -427,32 +441,7 @@ export function renderPrepare(
     editSection.hidden = value.tool === 'audio' || !previewPlayable || !value.source.video;
     previewAudio?.update(previewAudioTarget(value), value.tool === 'gif');
     updateWaveform();
-    const previewOutput = frameOutput(value);
-    if (value.source.video)
-      livePreview?.update({
-        transform: value.settings.transform,
-        fit: value.settings.fit,
-        style: value.settings.style,
-        overlays: value.settings.overlays,
-        captions: value.settings.captions,
-        cutFade: {
-          trim: value.settings.trim,
-          cuts: value.settings.cuts,
-          fade: value.settings.cutFade,
-        },
-        assets: value.overlayAssets,
-        output: previewOutput ?? {
-          width: value.source.video.displayWidth,
-          height: value.source.video.displayHeight,
-        },
-        fps:
-          value.tool === 'gif' && value.gifSettings
-            ? value.gifSettings.fps
-            : (value.settings.video?.fps ?? null),
-        colors: value.tool === 'gif' ? value.gifSettings?.colors : undefined,
-        sourceFps: value.source.video.fps,
-        enabled: value.tool !== 'audio',
-      });
+    if (value.source.video) livePreview?.update(livePreviewSettings(value, value.source.video));
     overlayState.textContent = overlaySummary(
       value.settings.overlays,
       !!value.overlayAssets?.image,
@@ -496,6 +485,7 @@ export function renderPrepare(
       dockSpace.disconnect();
       root.style.removeProperty('--dock-space');
       trim.destroy();
+      captionPanel.destroy();
       waveform.destroy();
       cropEditor?.destroy();
       overlayEditor?.destroy();

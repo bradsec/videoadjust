@@ -1,7 +1,9 @@
 import { el, icon } from './dom';
+import { cutsFit } from '../core/cuts';
 import { formatDuration } from './format';
-import { formatTimelineLabel, parseTimecode, pickTickStep } from './timelineTicks';
-import { mountCutControls, previewSkip, type CutSettings } from './cutControls';
+import { formatTimelineLabel, pickTickStep } from './timelineTicks';
+import { mountCutControls, NO_FOOTAGE, previewSkip, type CutSettings } from './cutControls';
+import { timeField, type TimeField } from './timeRows';
 
 export const MIN_TRIM_SPAN = 0.1;
 export type Trim = { start: number; end: number };
@@ -64,6 +66,7 @@ export interface TrimBarOptions {
   previewPlayable?: boolean;
   onChange: (t: Trim) => void;
   onCutsChange?: (value: CutSettings) => void;
+  onJump?: (time: number) => void;
 }
 
 export function mountTrimBar(
@@ -105,6 +108,8 @@ export function mountTrimBar(
   reset.prepend(icon('i-reset'));
   reset.addEventListener('click', () => {
     opts.onChange({ start: 0, end: duration });
+    fields[0]!.set(0);
+    fields[1]!.set(duration);
     handles[0]!.focus();
   });
   head.append(el('h2', undefined, 'Trim'), reset, kept);
@@ -168,80 +173,52 @@ export function mountTrimBar(
 
   const readouts = el('div', 'trim-readouts');
   if (duration >= 3600) readouts.classList.add('trim-hours');
-  const inputs: HTMLInputElement[] = [];
-  const errors: HTMLParagraphElement[] = [];
+  const fields: TimeField[] = [];
   const playheadButtons: HTMLButtonElement[] = [];
   for (const side of ['start', 'end'] as const) {
     const group = el('div', 'trim-readout');
     const label = el('span', 'trim-label', side === 'start' ? 'Start' : 'End');
-    const input = el('input', 'trim-input num') as HTMLInputElement;
-    input.type = 'text';
-    input.inputMode = 'text';
+    const error = el('p', 'setting-reason trim-error');
+    error.id = `trim-${side}-error`;
+    error.hidden = true;
+    const field = timeField(error, (time) => {
+      if (
+        time === null ||
+        time > duration ||
+        (side === 'start' ? time > value.end - MIN_TRIM_SPAN : time < value.start + MIN_TRIM_SPAN)
+      )
+        field.refuse('Enter a time within the clip, keeping at least 0.1 seconds.');
+      else if (change(side, time)) field.set(time);
+      else field.refuse(NO_FOOTAGE);
+    });
+    const { input } = field;
     input.autocomplete = 'off';
     input.spellcheck = false;
     input.disabled = duration < MIN_TRIM_SPAN;
     input.setAttribute('aria-label', side === 'start' ? 'Trim start' : 'Trim end');
-    const error = el(
-      'p',
-      'setting-reason trim-error',
-      'Enter a time within the clip, keeping at least 0.1 seconds.',
-    );
-    error.id = `trim-${side}-error`;
-    error.hidden = true;
-    input.setAttribute('aria-describedby', error.id);
-    const clearError = () => {
-      input.setAttribute('aria-invalid', 'false');
-      error.hidden = true;
-    };
-    const revert = () => {
-      input.value = formatDuration(value[side], { tenths: true });
-      clearError();
-    };
-    const commit = () => {
-      const time = parseTimecode(input.value);
-      if (
-        time === null ||
-        time < 0 ||
-        time > duration ||
-        (side === 'start' ? time > value.end - MIN_TRIM_SPAN : time < value.start + MIN_TRIM_SPAN)
-      ) {
-        input.setAttribute('aria-invalid', 'true');
-        error.hidden = false;
-        return;
-      }
-      clearError();
-      input.value = formatDuration(time, { tenths: true });
-      change(side, time);
-    };
-    input.addEventListener('keydown', (event) => {
-      if (event.key === 'Enter') {
-        event.preventDefault();
-        commit();
-      } else if (event.key === 'Escape') {
-        event.preventDefault();
-        revert();
-        input.blur();
-      }
-    });
-    input.addEventListener('blur', () => {
-      if (input.getAttribute('aria-invalid') !== 'true') commit();
-    });
-    input.addEventListener('input', clearError);
     const button = el('button', 'btn btn-cue', 'Set');
     button.type = 'button';
     button.title = `Set ${side} to playhead`;
     button.setAttribute('aria-label', button.title);
     button.prepend(icon(side === 'start' ? 'i-start' : 'i-end'));
-    button.addEventListener('click', () => change(side, video.currentTime));
+    button.addEventListener('click', () => {
+      if (!change(side, video.currentTime)) field.refuse(NO_FOOTAGE);
+    });
     if (side === 'start') group.append(button, label, input, error);
     else group.append(label, input, button, error);
     readouts.append(group);
-    inputs.push(input);
-    errors.push(error);
+    fields.push(field);
     playheadButtons.push(button);
   }
   readouts.append(frameGroup);
-  const cutControls = mountCutControls(video, duration, value, opts.cuts, opts.onCutsChange);
+  const cutControls = mountCutControls(
+    video,
+    duration,
+    value,
+    opts.cuts,
+    opts.onCutsChange,
+    opts.onJump,
+  );
   strip.insertBefore(cutControls.marks, handles[0]!);
   // Audio lanes sit directly under the filmstrip so they share its timeline.
   const waveformSlot = el('div', 'trim-lanes');
@@ -426,9 +403,12 @@ export function mountTrimBar(
     const rect = strip.getBoundingClientRect();
     if (rect.width) change(side, ((event.clientX - rect.left) / rect.width) * duration);
   }
-  function change(side: 'start' | 'end', position: number): void {
+  /** False when the cuts would leave no footage in the new trim, which then stays as it was. */
+  function change(side: 'start' | 'end', position: number): boolean {
     const next = clampTrim({ ...value, [side]: position }, duration, side);
+    if (!cutsFit(next, cutControls.cuts())) return false;
     if (next.start !== value.start || next.end !== value.end) opts.onChange(next);
+    return true;
   }
   function setPercent(
     node: HTMLElement,
@@ -442,14 +422,8 @@ export function mountTrimBar(
     cutControls.update(next, nextCuts);
     reset.hidden = next.start <= 0 && next.end >= duration;
     kept.textContent = `${formatDuration(cutControls.kept(), { tenths: true })} of ${formatDuration(duration, { tenths: true })} kept`;
-    for (const [index, side] of (['start', 'end'] as const).entries()) {
-      const input = inputs[index]!;
-      if (document.activeElement !== input) {
-        input.value = formatDuration(next[side], { tenths: true });
-        input.setAttribute('aria-invalid', 'false');
-        errors[index]!.hidden = true;
-      }
-    }
+    fields[0]!.update(next.start);
+    fields[1]!.update(next.end);
     setPercent(before, 'width', next.start);
     setPercent(after, 'left', next.end);
     setPercent(selection, 'left', next.start);
@@ -474,6 +448,7 @@ export function mountTrimBar(
   function setPreviewPlayable(next: boolean): void {
     previewPlayable = next;
     playhead.disabled = !next;
+    cutControls.setPreviewPlayable(next);
     for (const button of playheadButtons) {
       button.disabled = !previewPlayable;
     }

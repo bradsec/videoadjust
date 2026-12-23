@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   boundCuts,
   createJoinFade,
+  cutsFit,
   keptDuration,
   keptRanges,
   normalizeCutFade,
@@ -31,6 +32,18 @@ describe('cut sections', () => {
       { start: 0, end: 2 },
       { start: 8, end: 10 },
     ]);
+  });
+  it('reports cuts that would leave less than 0.1 seconds of the trim', () => {
+    expect(cutsFit(trim, cuts)).toBe(true);
+    expect(cutsFit(trim, [{ start: 0, end: 50 }])).toBe(false);
+    expect(
+      cutsFit(trim, [
+        { start: 5, end: 20 },
+        { start: 20, end: 39.95 },
+      ]),
+    ).toBe(false);
+    expect(cutsFit(trim, [{ start: 5, end: 39.9 }])).toBe(true);
+    expect(cutsFit(trim, [{ start: 41, end: 50 }])).toBe(true);
   });
   it('sorts, clamps, merges touching ranges, and drops short or invalid cuts', () => {
     expect(

@@ -1,10 +1,11 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type Locator, type Page } from '@playwright/test';
 import type { ConvertResult, GifResult } from './harness';
 import type { AudioExtractSettings } from '../src/core/audioExtract';
 import type { GifSettings } from '../src/core/gifExport';
 import type { Settings } from '../src/core/types';
 
 const fixture = new URL('../tests/fixtures/land-1080p30-aac.mp4', import.meta.url).pathname;
+const longFixture = new URL('../tests/fixtures/long-31s.mp4', import.meta.url).pathname;
 const cuts = [
   { start: 0.5, end: 1 },
   { start: 1.5, end: 2 },
@@ -160,4 +161,220 @@ test('setting a new cut Start past its End carries the cut along', async ({ page
   await expect(section.getByLabel('Cut 1 end', { exact: true })).toHaveValue('0:03.0');
   await expect(start).not.toHaveAttribute('aria-invalid', 'true');
   await expect(section.locator('.trim-error')).toBeHidden();
+});
+
+async function openCuts(page: Page, file = fixture) {
+  await page.goto('/');
+  await page.setInputFiles('#file', file);
+  const section = page.getByRole('region', { name: 'Cut sections' });
+  await expect(section).toBeVisible();
+  await expect
+    .poll(() => page.locator('video').evaluate((video: HTMLVideoElement) => video.readyState))
+    .toBeGreaterThan(1);
+  return section;
+}
+async function seek(page: Page, time: number) {
+  await page.locator('video').evaluate(async (video: HTMLVideoElement, at) => {
+    const seeked = new Promise((resolve) =>
+      video.addEventListener('seeked', resolve, { once: true }),
+    );
+    video.currentTime = at;
+    await seeked;
+  }, time);
+}
+async function addCut(page: Page, section: Locator, row: number, start: string, end: string) {
+  await seek(page, Number(start));
+  await section.getByRole('button', { name: 'Add cut' }).click();
+  const field = section.getByLabel(`Cut ${row} end`, { exact: true });
+  await field.fill(end);
+  await field.press('Enter');
+}
+const videoState = (page: Page) =>
+  page.locator('video').evaluate((video: HTMLVideoElement) => ({
+    paused: video.paused,
+    seeking: video.seeking,
+    time: Math.round(video.currentTime * 1000) / 1000,
+  }));
+
+test('an edit that would leave no footage is refused with a reason', async ({ page }) => {
+  const section = await openCuts(page);
+  await addCut(page, section, 1, '1', '2');
+  const kept = page.locator('.trim-kept');
+  await expect(kept).toHaveText('0:02.0 of 0:03.0 kept');
+  const start = section.getByLabel('Cut 1 start', { exact: true });
+  await start.fill('0');
+  await start.press('Enter');
+  await expect(kept).toHaveText('0:01.0 of 0:03.0 kept');
+  const end = section.getByLabel('Cut 1 end', { exact: true });
+  await end.fill('3');
+  await end.press('Enter');
+  await expect(section.locator('.trim-error')).toContainText('no footage');
+  await expect(end).toHaveAccessibleDescription(/no footage/);
+  await expect(kept).toHaveText('0:01.0 of 0:03.0 kept');
+  await end.press('Escape');
+  await expect(end).toHaveValue('0:02.0');
+  await expect(section.locator('.trim-error')).toBeHidden();
+
+  const trimEnd = page.getByLabel('Trim end', { exact: true });
+  await trimEnd.fill('2');
+  await trimEnd.press('Enter');
+  await expect(trimEnd).toHaveAttribute('aria-invalid', 'true');
+  await expect(kept).toHaveText('0:01.0 of 0:03.0 kept');
+});
+
+test('leaving a time field without editing it keeps the exact time', async ({ page }) => {
+  const section = await openCuts(page);
+  await seek(page, 0.567);
+  await page.getByRole('button', { name: 'Set start to playhead' }).click();
+  const handle = page.getByRole('slider', { name: 'Start', exact: true });
+  await expect(handle).toHaveAttribute('aria-valuenow', /^0\.56/);
+  const trimmed = (await handle.getAttribute('aria-valuenow'))!;
+  await page.getByLabel('Trim start', { exact: true }).focus();
+  await page.keyboard.press('Tab');
+  await expect(page.getByLabel('Trim start', { exact: true })).not.toBeFocused();
+  await expect(handle).toHaveAttribute('aria-valuenow', trimmed);
+
+  await seek(page, 1.234);
+  await section.getByRole('button', { name: 'Add cut' }).click();
+  const mark = page.locator('.trim-cut-mark');
+  const before = (await mark.getAttribute('style'))!;
+  await section.getByLabel('Cut 1 start', { exact: true }).focus();
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('Tab');
+  await expect(mark).toHaveAttribute('style', before);
+});
+
+test('editing cuts keeps focus and the first click', async ({ page }) => {
+  const section = await openCuts(page);
+  await addCut(page, section, 1, '0.2', '0.6');
+  await addCut(page, section, 2, '1.5', '2');
+  const end = section.getByLabel('Cut 1 end', { exact: true });
+  await end.fill('0.7');
+  await end.press('Enter');
+  await expect(end).toHaveValue('0:00.7');
+  await expect(end).toBeFocused();
+  // Moving a row past another one keeps focus on the field being edited.
+  const start = section.getByLabel('Cut 1 start', { exact: true });
+  await start.fill('2.2');
+  await start.press('Enter');
+  await expect(section.getByLabel('Cut 2 start', { exact: true })).toBeFocused();
+  await expect(section.getByLabel('Cut 2 start', { exact: true })).toHaveValue('0:02.2');
+
+  await section.getByLabel('Cut 2 end', { exact: true }).fill('2.6');
+  await section.getByRole('button', { name: 'Remove cut 1' }).click();
+  await expect(section.locator('.cut-row')).toHaveCount(1);
+  await expect(section.getByLabel('Cut 1 end', { exact: true })).toHaveValue('0:02.6');
+
+  await section.getByRole('button', { name: 'Remove cut 1' }).focus();
+  await page.keyboard.press('Enter');
+  await expect(section.locator('.cut-row')).toHaveCount(0);
+  await expect(section.getByRole('button', { name: 'Add cut' })).toBeFocused();
+});
+
+test('Add cut inside a cut extends it, then says when there is no room', async ({ page }) => {
+  const section = await openCuts(page);
+  const add = section.getByRole('button', { name: 'Add cut' });
+  const kept = page.locator('.trim-kept');
+  await add.click();
+  await expect(kept).toHaveText('0:02.0 of 0:03.0 kept');
+  await add.click();
+  await expect(kept).toHaveText('0:01.0 of 0:03.0 kept');
+  await expect(section.locator('.cut-row')).toHaveCount(1);
+  await add.click();
+  await expect(page.locator('.toast')).toContainText('No room for a cut');
+  await expect(kept).toHaveText('0:01.0 of 0:03.0 kept');
+  await expect(add).toBeEnabled();
+});
+
+test('the cut limit counts visible cuts and is stated', async ({ page }) => {
+  const section = await openCuts(page, longFixture);
+  const add = section.getByRole('button', { name: 'Add cut' });
+  const limit = section.getByText('20 cuts maximum');
+  for (let i = 0; i < 20; i++) {
+    await expect(limit).toBeHidden();
+    await expect(add).toBeEnabled();
+    await seek(page, i * 1.5 + 0.1);
+    await add.click();
+    await expect(section.locator('.cut-row')).toHaveCount(i + 1);
+  }
+  await expect(add).toBeDisabled();
+  await expect(limit).toBeVisible();
+});
+
+test('Before cut pauses one second ahead of the join and Play skips the cut', async ({ page }) => {
+  const section = await openCuts(page);
+  await addCut(page, section, 1, '1.5', '2');
+  await section.getByLabel('Cut transition').selectOption('fade');
+  await page.locator('video').evaluate((video: HTMLVideoElement) => {
+    video.muted = true;
+    return video.play();
+  });
+  // WebKit on Linux can resume by itself when paused during a seek, so let the skip finish.
+  await expect.poll(() => videoState(page)).toMatchObject({ paused: false, seeking: false });
+  const before = section.getByRole('button', { name: 'Before cut 1' });
+  await before.focus();
+  await page.keyboard.press('Enter');
+  await expect.poll(() => videoState(page)).toEqual({ paused: true, seeking: false, time: 0.5 });
+  await expect(before).toBeFocused();
+  await expect(page.locator('.trim-kept')).toHaveText('0:02.5 of 0:03.0 kept');
+  const inside = await page.locator('video').evaluate(async (video: HTMLVideoElement) => {
+    let deepest = 0;
+    await video.play();
+    while (video.currentTime < 2 && video.currentTime >= 0.4) {
+      deepest = Math.max(deepest, video.currentTime);
+      await new Promise(requestAnimationFrame);
+    }
+    video.pause();
+    return { deepest, landed: video.currentTime };
+  });
+  // Playback leaves the cut on the first timeupdate, which fires at least every 250 ms.
+  expect(inside.deepest).toBeLessThan(1.9);
+  expect(inside.landed).toBeGreaterThanOrEqual(1.99);
+});
+
+test(
+  'Before cut stops after the previous cut and rows fit the screen',
+  { tag: '@mobile' },
+  async ({ page }) => {
+    const section = await openCuts(page);
+    await addCut(page, section, 1, '0.2', '0.6');
+    await addCut(page, section, 2, '0.9', '1.3');
+    const row = section.locator('.cut-row').nth(1);
+    await row.getByRole('button', { name: 'Before cut 2' }).click();
+    await expect.poll(() => videoState(page)).toEqual({ paused: true, seeking: false, time: 0.6 });
+    for (const control of [
+      row.getByLabel('Cut 2 start', { exact: true }),
+      row.getByLabel('Cut 2 end', { exact: true }),
+      row.getByRole('button', { name: 'Remove cut 2' }),
+    ])
+      await expect(control).toBeInViewport({ ratio: 1 });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
+      true,
+    );
+  },
+);
+
+test('Before cut follows merging, trimming and Reset all', { tag: '@mobile' }, async ({ page }) => {
+  const section = await openCuts(page);
+  await addCut(page, section, 1, '1', '1.4');
+  await addCut(page, section, 2, '1.6', '2');
+  const before = section.getByRole('button', { name: /^Before cut/ });
+  await expect(before).toHaveCount(2);
+  const start = section.getByLabel('Cut 2 start', { exact: true });
+  await start.fill('1.4');
+  await start.press('Enter');
+  await expect(before).toHaveCount(1);
+  const trimStart = page.getByLabel('Trim start', { exact: true });
+  await trimStart.fill('1');
+  await trimStart.press('Enter');
+  await expect(before).toHaveCount(0);
+  await trimStart.fill('0.5');
+  await trimStart.press('Enter');
+  await expect(before).toHaveCount(1);
+  await before.click();
+  await expect.poll(() => videoState(page)).toEqual({ paused: true, seeking: false, time: 0.5 });
+  await page.getByRole('button', { name: 'Reset all' }).first().click();
+  await page.getByRole('button', { name: 'Confirm reset' }).click();
+  await expect(before).toHaveCount(0);
 });

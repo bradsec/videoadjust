@@ -64,6 +64,29 @@ export function frameOutput(state: Extract<AppState, { kind: 'prepare' }>) {
     : state.settings.video;
 }
 
+/** What the live preview shows for the current settings. */
+export function livePreviewSettings(
+  state: Extract<AppState, { kind: 'prepare' }>,
+  video: NonNullable<SourceInfo['video']>,
+): Parameters<ReturnType<typeof mountLivePreview>['update']>[0] {
+  const { settings, gifSettings } = state;
+  const gif = state.tool === 'gif';
+  return {
+    transform: settings.transform,
+    fit: settings.fit,
+    style: settings.style,
+    overlays: settings.overlays,
+    captions: settings.captions,
+    cutFade: { trim: settings.trim, cuts: settings.cuts, fade: settings.cutFade },
+    assets: state.overlayAssets,
+    output: frameOutput(state) ?? { width: video.displayWidth, height: video.displayHeight },
+    fps: gif && gifSettings ? gifSettings.fps : (settings.video?.fps ?? null),
+    colors: gif ? gifSettings?.colors : undefined,
+    sourceFps: video.fps,
+    enabled: state.tool !== 'audio',
+  };
+}
+
 export async function exportOriginalFrame(
   input: Input,
   source: NonNullable<SourceInfo['video']>,

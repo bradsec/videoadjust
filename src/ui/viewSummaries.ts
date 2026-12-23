@@ -149,11 +149,16 @@ export function summaryOutput(settings: Settings): string {
     .join(' · ');
 }
 
-/** "Off", "Text", "Image" or "Text and image", for the Overlay row. */
+/**
+ * "Off", "Text", "Image" or "Text and image", for the Overlay row. When an overlay is on but has
+ * nothing to show yet, says what to add.
+ */
 export function overlaySummary(overlays: Settings['overlays'], hasImage: boolean): string {
   const text = !!overlays?.text.enabled && !!overlays.text.content.trim();
   const image = !!overlays?.image.enabled && hasImage;
-  return text && image ? 'Text and image' : text ? 'Text' : image ? 'Image' : 'Off';
+  if (text || image) return text && image ? 'Text and image' : text ? 'Text' : 'Image';
+  if (overlays?.text.enabled) return 'Add text';
+  return overlays?.image.enabled ? 'Add image' : 'Off';
 }
 
 /** "270x480" */

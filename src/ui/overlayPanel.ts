@@ -20,7 +20,7 @@ export function mountOverlayPanel(
   initial: Overlays | undefined,
   onChange: (value: Overlays) => void,
   onImage: (file: File) => void,
-): { update(value: Overlays | undefined): void } {
+): { update(value: Overlays | undefined): void; clearImageFile(): void } {
   let value = initial ?? defaultOverlays();
   const section = el('div', 'setting overlay-setting');
   const patches: (() => void)[] = [];
@@ -192,7 +192,10 @@ export function mountOverlayPanel(
     section,
     'Text overlay',
     () => value.text.enabled,
-    (enabled) => text({ enabled }),
+    (enabled) => {
+      text({ enabled });
+      if (enabled) content.focus();
+    },
     'Burn text into the exported video or GIF',
   );
   const textFields = el('div', 'overlay-fields');
@@ -478,5 +481,11 @@ export function mountOverlayPanel(
     patches.forEach((patch) => patch());
   }
   update(initial);
-  return { update };
+  return {
+    update,
+    // Browsers send no change event when the same file is chosen again.
+    clearImageFile() {
+      file.value = '';
+    },
+  };
 }
