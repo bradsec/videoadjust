@@ -1,3 +1,4 @@
+import { allSettingsChangeCount, type AppAction, type AppState } from './controller';
 import { el, icon } from './dom';
 import { inlineConfirm } from './inlineConfirm';
 
@@ -83,20 +84,24 @@ export function mountDropZone(
 
 /** Choose another video: the current one stays until a file is chosen, and edits ask first. */
 export function mountChooseAnother(
-  hasEdits: () => boolean,
-  onFile: (file: File) => void,
-): { node: HTMLElement; destroy(): void } {
+  host: HTMLElement,
+  current: () => Extract<AppState, { kind: 'prepare' }>,
+  dispatch: (a: AppAction) => void,
+): { destroy(): void } {
   const button = el('button', 'btn btn-text', 'Choose another video');
   button.type = 'button';
-  const input = videoFileInput(onFile);
+  const input = videoFileInput((file) => dispatch({ type: 'pick', file }));
   const confirm = inlineConfirm(button, {
     question: () =>
-      hasEdits() ? 'Your edits to this video will be lost once you choose another.' : null,
+      allSettingsChangeCount(current()) > 0
+        ? 'Your edits to this video will be lost once you choose another.'
+        : null,
     confirmLabel: 'Discard edits and choose',
     cancelClass: 'btn btn-text',
     onConfirm: () => input.click(),
   });
   const node = el('div', 'another');
   node.append(button, confirm.cancel, confirm.status, input);
-  return { node, destroy: confirm.destroy };
+  host.append(node);
+  return { destroy: confirm.destroy };
 }
