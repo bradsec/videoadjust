@@ -1,9 +1,4 @@
-import {
-  autoAudioExtract,
-  audioExtractChangeCount,
-  lowerAudioBitrate,
-  validateAudioExtract,
-} from '../core/audioExtract';
+import { lowerAudioBitrate, validateAudioExtract } from '../core/audioExtract';
 import type { Input } from 'mediabunny';
 import { targetVideoBitrate } from '../core/autoSettings';
 import { hasAudioProcessing, normalizeAudioProcessing } from '../core/audioProcess';
@@ -119,53 +114,6 @@ export function smallerSettings(
     settings: { ...settings, passthrough: false, audio: { ...a, bitrate: lower, copy: false } },
     note: `The audio bitrate is now ${formatBitrate(lower)}. Export again to try it.`,
   };
-}
-
-/** Count all tools, including settings on tabs that are not currently visible. */
-export function allSettingsChangeCount(state: Loaded & { addingAudio?: boolean }): number {
-  const { settings, auto, caps, source, audioSettings, gifSettings, gifAuto } = state;
-  const audioAuto = autoAudioExtract(source);
-  const audioChanges =
-    audioSettings && audioAuto
-      ? audioExtractChangeCount(
-          { ...audioSettings, trim: audioAuto.trim, audioProcessing: undefined, mix: undefined },
-          audioAuto,
-          source,
-          caps,
-        )
-      : 0;
-  const gifChanges =
-    gifSettings && gifAuto
-      ? (['size', 'fps', 'loop', 'colors', 'compression'] as const).filter(
-          (key) => gifSettings[key] !== gifAuto[key],
-        ).length
-      : 0;
-  const overlays = normalizeOverlays(settings.overlays);
-  const defaultOverlays = normalizeOverlays(auto.settings.overlays);
-  // Disabled effects can still hold edited settings that Reset all must clear.
-  const inactiveChanges =
-    Number(
-      !hasStyleEffects(settings.style) &&
-        JSON.stringify(normalizeStyle(settings.style)) !==
-          JSON.stringify(normalizeStyle(auto.settings.style)),
-    ) +
-    (['text', 'image'] as const).filter(
-      (key) =>
-        !overlays[key].enabled &&
-        JSON.stringify(overlays[key]) !== JSON.stringify(defaultOverlays[key]),
-    ).length;
-  const shrinkChanges = settingsChangeCount(settings, auto, caps, source);
-  return (
-    shrinkChanges +
-    audioChanges +
-    gifChanges +
-    inactiveChanges +
-    // Re-encode anyway on its own; other changes already turn passthrough off.
-    Number(state.auto.alreadyOptimal && !settings.passthrough && shrinkChanges === 0) +
-    Number(!!state.addedAudio && !settings.mix?.added) +
-    Number(!!state.addingAudio) +
-    Number(!!state.overlayAssets?.image && !settings.overlays?.image.enabled)
-  );
 }
 
 const CONTAINER_VIDEO: Record<Container, VideoCodecId[]> = {

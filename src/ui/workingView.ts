@@ -1,4 +1,5 @@
 import { writesWhileEncoding } from '../core/convert';
+import { keptDuration, outputToSource } from '../core/cuts';
 import type { AppState } from './controller';
 import { el } from './dom';
 import { formatDuration } from './format';
@@ -70,7 +71,7 @@ export function renderWorking(
   const note = el(
     'p',
     'note',
-    'Keep this tab open until it finishes. Your phone may get warm; that is normal for video work.',
+    'Keep this tab open until it finishes. Your device may get warm; that is normal for video work.',
   );
   const canvas = el('div', 'canvas');
   canvas.append(stage, head);
@@ -81,8 +82,8 @@ export function renderWorking(
   container.replaceChildren(work);
   title.focus();
 
-  const { start, end } = state.settings.trim;
-  const span = Math.max(0, end - start);
+  const { trim, cuts } = state.settings;
+  const span = keptDuration(trim, cuts);
   let lastSeek = -Infinity;
   // Seeking the preview competes with the encoder for decode time, so it moves rarely.
   const SEEK_EVERY_MS = 2000;
@@ -96,7 +97,7 @@ export function renderWorking(
     overlay.textContent = `${analysing ? 'Analysing loudness' : 'Encoding'} ${formatDuration(at, { tenths: true })} of ${formatDuration(span, { tenths: true })}`;
     if (elapsed - lastSeek >= SEEK_EVERY_MS && video.readyState > 0) {
       lastSeek = elapsed;
-      video.currentTime = start + at;
+      video.currentTime = outputToSource(at, trim, cuts) ?? trim.end;
     }
   }
   update(state);

@@ -1,6 +1,23 @@
-import { icon } from './dom';
+import { el, icon } from './dom';
+import { inlineConfirm } from './inlineConfirm';
 
 const ACCEPT = 'video/*,.mp4,.m4v,.mov,.webm,.mkv';
+
+/** The hidden file input behind Choose video and Choose another video. */
+function videoFileInput(onFile: (file: File) => void): HTMLInputElement {
+  const input = el('input', 'sr');
+  input.type = 'file';
+  input.id = 'file';
+  input.accept = ACCEPT;
+  input.tabIndex = -1;
+  input.setAttribute('aria-hidden', 'true');
+  input.addEventListener('change', () => {
+    const file = input.files?.[0];
+    input.value = ''; // lets the same file be chosen again after an error
+    if (file) onFile(file);
+  });
+  return input;
+}
 
 /**
  * Renders the hero and drop zone into `container` and reports the chosen file.
@@ -31,22 +48,11 @@ export function mountDropZone(
   zone.querySelector('button')!.append(icon('i-film'), 'Choose video');
   zone.querySelector('.drop-art')!.append(icon('i-film'));
 
-  const input = document.createElement('input');
-  input.type = 'file';
-  input.id = 'file';
-  input.accept = ACCEPT;
-  input.className = 'sr';
-  input.tabIndex = -1;
-  input.setAttribute('aria-hidden', 'true');
+  const input = videoFileInput(onFile);
   zone.append(input);
 
   const button = zone.querySelector<HTMLButtonElement>('button')!;
   button.addEventListener('click', () => input.click());
-  input.addEventListener('change', () => {
-    const file = input.files?.[0];
-    input.value = ''; // lets the same file be chosen again after an error
-    if (file) onFile(file);
-  });
 
   const hasFiles = (e: DragEvent) => e.dataTransfer?.types.includes('Files') ?? false;
   zone.addEventListener('dragenter', (e) => {
@@ -73,4 +79,24 @@ export function mountDropZone(
 
   container.replaceChildren(grid);
   return { focusPicker: () => button.focus() };
+}
+
+/** Choose another video: the current one stays until a file is chosen, and edits ask first. */
+export function mountChooseAnother(
+  hasEdits: () => boolean,
+  onFile: (file: File) => void,
+): { node: HTMLElement; destroy(): void } {
+  const button = el('button', 'btn btn-text', 'Choose another video');
+  button.type = 'button';
+  const input = videoFileInput(onFile);
+  const confirm = inlineConfirm(button, {
+    question: () =>
+      hasEdits() ? 'Your edits to this video will be lost once you choose another.' : null,
+    confirmLabel: 'Discard edits and choose',
+    cancelClass: 'btn btn-text',
+    onConfirm: () => input.click(),
+  });
+  const node = el('div', 'another');
+  node.append(button, confirm.cancel, confirm.status, input);
+  return { node, destroy: confirm.destroy };
 }

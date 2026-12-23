@@ -171,6 +171,7 @@ test('exports 1080p30 to a result with the reduction and two videos to compare',
   // A short drop screen must not inherit the long result page's scroll position.
   await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
   await page.getByRole('button', { name: 'Start over' }).click();
+  await page.getByRole('button', { name: 'Discard and start over' }).click();
   await expect(page.getByRole('button', { name: 'Choose video' })).toBeInViewport();
   expect(await page.evaluate(() => window.scrollY)).toBe(0);
   expect(crossOriginRequests).toEqual([]);
@@ -567,4 +568,156 @@ test('comparison labels follow the wipe line and hide when their side is too nar
   await page.keyboard.press('End');
   await expect(next).toHaveCSS('opacity', '0');
   await expect(original).toHaveCSS('opacity', '1');
+});
+
+/** Loads the 3 s fixture and cuts 1 s to 2 s out of it. */
+async function openWithCut(page: Page) {
+  const card = await open(page, 'land-1080p30-aac.mp4');
+  await page.getByRole('button', { name: 'Add cut' }).click();
+  for (const [side, value] of [
+    ['end', '2'],
+    ['start', '1'],
+  ] as const) {
+    const field = page.getByLabel(`Cut 1 ${side}`, { exact: true });
+    await field.fill(value);
+    await field.press('Enter');
+  }
+  await expect(page.locator('.trim-kept')).toHaveText('0:02.0 of 0:03.0 kept');
+  return card;
+}
+
+test('the comparison follows the source across a cut and the stats call it trimmed', async ({
+  page,
+}) => {
+  test.setTimeout(90_000);
+  await forceMemorySink(page);
+  await openWithCut(page);
+  await exportButton(page).click();
+  const videos = page.locator('.compare-stage video');
+  await expect(videos).toHaveCount(2, { timeout: 60_000 });
+  await expect
+    .poll(() =>
+      videos.evaluateAll((all) => all.every((v) => (v as HTMLVideoElement).readyState >= 1)),
+    )
+    .toBe(true);
+  const original = () => videos.nth(0).evaluate((v) => (v as HTMLVideoElement).currentTime);
+  for (const [output, source] of [
+    [1.4, 2.4],
+    [0.5, 0.5],
+  ]) {
+    await videos.nth(1).evaluate((v, time) => {
+      (v as HTMLVideoElement).currentTime = time;
+    }, output!);
+    await expect.poll(original).toBeCloseTo(source!, 1);
+  }
+  await expect(page.locator('.stats tr', { hasText: 'Duration' })).toContainText('trimmed');
+});
+
+test('the export screen counts only the kept footage', async ({ page }) => {
+  await fakeSavePicker(page, { holdWrites: true });
+  await openWithCut(page);
+  await exportButton(page).click();
+  await expect(page.locator('.overlay-time')).toContainText('of 0:02.0');
+  await expect(page.locator('.run .note')).toContainText('Your device may get warm');
+  const video = (await page.locator('.working-stage').boundingBox())!;
+  const title = (await page.locator('.working .file-name').boundingBox())!;
+  expect(title.y - (video.y + video.height)).toBeGreaterThanOrEqual(16);
+});
+
+test('the audio result draws the waveform of the exported file', async ({ page }) => {
+  test.setTimeout(90_000);
+  await forceMemorySink(page);
+  await page.goto('/');
+  await page.setInputFiles('#file', fixture('land-1080p30-aac.mp4'));
+  await page.getByRole('tab', { name: 'Extract audio' }).click();
+  const panel = page.getByRole('region', { name: 'Audio summary' });
+  await panel.locator('summary').click();
+  await panel.getByRole('radio', { name: /WAV/ }).check();
+  await page.locator('.audio-adjust > summary').click();
+  await page.getByLabel('Gain (dB)', { exact: true }).evaluate((input: HTMLInputElement) => {
+    input.value = '-20';
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  await panel.getByRole('button', { name: 'Extract audio' }).click();
+  await expect(page.locator('.wave-track.has-peaks')).toBeVisible({ timeout: 60_000 });
+  // The source reads well above the shortest bar (6%); 20 dB less is under it.
+  const tallest = await page
+    .locator('.wave-bars')
+    .first()
+    .locator('span')
+    .evaluateAll((bars) => Math.max(...bars.map((bar) => parseFloat(bar.style.height))));
+  expect(tallest).toBeLessThan(7);
+});
+
+test('Back to editing returns to the same tool with the edits kept', async ({ page }) => {
+  test.setTimeout(90_000);
+  await forceMemorySink(page);
+  await page.goto('/');
+  await page.setInputFiles('#file', fixture('crop-bands.mp4'));
+  await page.getByRole('tab', { name: 'GIF', exact: true }).click();
+  const panel = page.getByRole('region', { name: 'GIF summary' });
+  await panel.locator('summary').click();
+  await panel.getByLabel('Frame rate', { exact: true }).selectOption('5');
+  await panel.getByRole('button', { name: 'Export GIF' }).click();
+  await page.getByRole('button', { name: 'Back to editing' }).click({ timeout: 60_000 });
+  await expect(page.getByRole('tab', { name: 'GIF', exact: true })).toHaveAttribute(
+    'aria-selected',
+    'true',
+  );
+  await expect(page.getByLabel('Frame rate', { exact: true })).toHaveValue('5');
+});
+
+test('Start over asks first only while the result is not downloaded', async ({ page }) => {
+  test.setTimeout(90_000);
+  const guarded = () =>
+    page.evaluate(() => !window.dispatchEvent(new Event('beforeunload', { cancelable: true })));
+  await extractAudioToMemory(page, 'land-1080p30-aac.mp4');
+  expect(await guarded()).toBe(true);
+  const restart = page.getByRole('button', { name: 'Start over' });
+  await restart.click();
+  await expect(page.getByRole('button', { name: 'Discard and start over' })).toBeFocused();
+  await expect(page.locator('.actions')).toContainText('has not been downloaded');
+  await axeClean(page);
+  await page.keyboard.press('Escape');
+  await expect(restart).toBeFocused();
+  await Promise.all([
+    page.waitForEvent('download'),
+    page.getByRole('link', { name: /Download/ }).click(),
+  ]);
+  expect(await guarded()).toBe(false);
+  await restart.click();
+  await expect(page.getByRole('button', { name: 'Choose video' })).toBeVisible();
+});
+
+test('Start over does not ask about a file already saved to disk', async ({ page }) => {
+  test.setTimeout(90_000);
+  await fakeSavePicker(page);
+  await extractAudio(page, 'land-1080p30-aac.mp4');
+  await page.getByRole('button', { name: 'Start over' }).click({ timeout: 60_000 });
+  await expect(page.getByRole('button', { name: 'Choose video' })).toBeVisible();
+});
+
+test('a larger result is not shown in the saving colour', async ({ page }) => {
+  await extractAudioToMemory(page, 'small-h264-lowbitrate.mp4', /WAV/);
+  const total = page.locator('.stats tr.total td');
+  await expect(total).toContainText('larger');
+  const colour = (selector: string) =>
+    page.locator(selector).evaluate((node) => getComputedStyle(node).color);
+  expect(await colour('.stats tr.total td')).toBe(await colour('.verdict .figure em'));
+});
+
+test('the video result fits a 320 px wide screen in both compare modes', async ({ page }) => {
+  test.setTimeout(90_000);
+  await page.setViewportSize({ width: 320, height: 568 });
+  await forceMemorySink(page);
+  await open(page, 'land-1080p30-aac.mp4');
+  await exportButton(page).click();
+  await expect(page.locator('.compare-bar')).toBeVisible({ timeout: 60_000 });
+  const overflow = () =>
+    page.evaluate(
+      () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+    );
+  expect(await overflow()).toBeLessThanOrEqual(0);
+  await page.getByRole('button', { name: 'Frame', exact: true }).click();
+  expect(await overflow()).toBeLessThanOrEqual(0);
 });

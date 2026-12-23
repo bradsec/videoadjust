@@ -180,7 +180,7 @@ test('preview label follows the selected style and original view', async ({ page
     expect(labelBox.x + labelBox.width).toBeLessThanOrEqual(frameBox.x + frameBox.width);
     expect(labelBox.y + labelBox.height).toBeLessThanOrEqual(frameBox.y + frameBox.height);
   }
-  await page.getByRole('button', { name: 'Theater mode' }).click();
+  await page.getByRole('button', { name: 'Theatre mode' }).click();
   await expect(label).toBeVisible();
   const theaterFrame = (await frame.boundingBox())!;
   const theaterLabel = (await label.boundingBox())!;
@@ -213,7 +213,7 @@ test('Video Style carries into GIF export', async ({ page }) => {
   await page.getByRole('tab', { name: 'GIF', exact: true }).click();
   await page.locator('.style-adjust > summary').click();
   await page.getByLabel('Video style', { exact: true }).selectOption('duotone');
-  await page.getByLabel('Shadow color').evaluate((input: HTMLInputElement) => {
+  await page.getByLabel('Shadow colour').evaluate((input: HTMLInputElement) => {
     input.value = '#ff0000';
     input.dispatchEvent(new Event('input', { bubbles: true }));
   });

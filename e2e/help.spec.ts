@@ -27,3 +27,8 @@ test('Help fits and keeps Close visible @mobile', async ({ page }) => {
   await close.click();
   await expect(dialog).toBeHidden();
 });
+
+test('Help does not rely on hovering', async ({ page }) => {
+  await page.goto('/');
+  await expect(page.locator('#help-dialog')).not.toContainText(/hover/i);
+});

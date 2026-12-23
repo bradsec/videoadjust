@@ -220,6 +220,10 @@
 .reset-all .adjust-state {
   margin-left: 0;
 }
+/* A section with one setting leaves the name to its own header. */
+.setting-head > .setting-auto:first-child {
+  margin-right: auto;
+}
 .setting-auto {
   font-size: var(--fs-14);
   color: var(--text-2);
@@ -242,7 +246,11 @@
 .setting-reset:hover {
   background: var(--accent-soft);
 }
-.setting-reset:disabled {
+.setting-reset[aria-disabled='true']:hover {
+  background: none;
+}
+.setting-reset:disabled,
+.setting-reset[aria-disabled='true'] {
   opacity: 0.4;
   cursor: not-allowed;
 }
@@ -288,6 +296,16 @@
   font-variant-numeric: tabular-nums;
   appearance: none;
   cursor: pointer;
+}
+/* Every menu draws its arrow here, so a panel needs no extra markup for one. */
+select.setting-select {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23c7cdd5' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  background-position: right var(--s-3) center;
+  background-size: 20px;
+  background-repeat: no-repeat;
+}
+.field > select.setting-select {
+  background-image: none;
 }
 .setting-select:disabled {
   opacity: 0.4;

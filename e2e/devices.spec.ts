@@ -61,6 +61,7 @@ test(
 
     await axeClean(page);
     await page.getByRole('button', { name: 'Start over' }).click();
+    await page.getByRole('button', { name: 'Discard and start over' }).click();
     await expect(page.getByRole('button', { name: 'Choose video' })).toBeVisible();
   },
 );

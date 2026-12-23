@@ -58,7 +58,7 @@ export function theaterToggle(title: string): {
   const theater = el('button', 'btn btn-text theater-toggle');
   theater.type = 'button';
   theater.title = title;
-  theater.append(icon('i-theater'), 'Theater mode');
+  theater.append(icon('i-theater'), 'Theatre mode');
   const touch = window.matchMedia('(hover: none) and (pointer: coarse)');
   let theaterOn = false;
   try {

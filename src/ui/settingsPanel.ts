@@ -14,6 +14,7 @@ import {
   audioLabels,
   formatFps,
   patchControls,
+  stripsTags,
   renderAudioSettings,
   renderVideoSettings,
   type SettingsPanelOptions,
@@ -107,11 +108,15 @@ export function mountSettings(
   const changeCount = el('span', 'adjust-state');
   disclosure.append(document.createTextNode('Output'), changeCount, icon('i-chev'));
   const controls = el('div', 'settings-controls');
-  const passthroughReason = el('p', 'setting-reason', 'Not needed for a trimmed copy');
-  details.append(disclosure, controls);
+  const passthroughReason = el(
+    'p',
+    'setting-reason',
+    'The greyed out settings apply only when you turn on Re-encode anyway.',
+  );
+  details.append(disclosure, passthroughReason, controls);
   // Where the dock floats over the page (phone and tablet), the full warning can sit below
   // the fold, so the dock repeats it in one line with a way to reach it.
-  const dockNote = el('div', 'dock-note');
+  const dockNote = el('div', 'dock-note is-small-source');
   const seeWhy = el('button', 'btn-link', 'See why');
   seeWhy.type = 'button';
   seeWhy.addEventListener('click', () => {
@@ -123,7 +128,7 @@ export function mountSettings(
   const dock = el('div', 'dock');
   dock.append(dockNote, estimate, exportButton);
   const spec = el('div', 'spec');
-  spec.append(eyebrow, title, meter.node, optimal, warning, passthroughReason);
+  spec.append(eyebrow, title, meter.node, optimal, warning);
   const resetAll = mountResetAll(spec, opts.onResetAll);
   card.append(spec, dock, details);
   host.replaceChildren(card);
@@ -173,7 +178,14 @@ export function mountSettings(
       },
     });
   }
-  function group(name: string, tip: string, automatic: string, reset: () => void): HTMLElement {
+  const resets: { button: HTMLButtonElement; changed: () => boolean }[] = [];
+  function group(
+    name: string,
+    tip: string,
+    automatic: string,
+    changed: () => boolean,
+    reset: () => void,
+  ): HTMLElement {
     const section = el('div', 'setting');
     section.title = tip;
     const head = el('div', 'setting-head');
@@ -182,7 +194,11 @@ export function mountSettings(
     button.type = 'button';
     button.prepend(icon('i-reset'));
     button.setAttribute('aria-label', `Reset to auto: ${name}`);
-    button.addEventListener('click', reset);
+    // Not the disabled attribute: that would drop focus from the button just pressed.
+    button.addEventListener('click', () => {
+      if (changed()) reset();
+    });
+    resets.push({ button, changed });
     head.append(button);
     section.append(head);
     return section;
@@ -227,10 +243,12 @@ export function mountSettings(
   // The resolution the user asked for, so a crop that shrinks the frame does not lose it when undone.
   let preferredEdge: number | null = null;
   function renderControls(): void {
+    resets.length = 0;
     const precision = group(
       'Trim precision',
       'Fast copies compatible video from a keyframe. Exact re-encodes video to remove footage outside the trim.',
       'Fast (keyframe)',
+      () => value.trimPrecision === 'exact',
       () => change({ ...value, trimPrecision: 'fast' }),
     );
     precision.classList.add('seek-setting');
@@ -256,6 +274,7 @@ export function mountSettings(
       'Format',
       'Choose the output file container. MP4 with H.264 and AAC suits most players; WebM uses VP9 or AV1 with Opus audio',
       opts.auto.settings.container.toUpperCase(),
+      () => value.container !== opts.auto.settings.container,
       () => change({ ...value, container: opts.auto.settings.container }),
     );
     select(
@@ -277,6 +296,7 @@ export function mountSettings(
       'Target size',
       'Aim the whole file at this size by choosing the encoding bitrate. Tight targets can also lower resolution and audio bitrate; the final size may vary',
       'Off',
+      () => customTarget || !!value.targetSizeMB,
       () => {
         customTarget = false;
         customDraft = undefined;
@@ -343,9 +363,10 @@ export function mountSettings(
 
     const metadata = group(
       'Metadata',
-      'Keep source tags or replace the title. Strip source metadata to remove inherited tags',
-      'Keep source tags',
-      () => change({ ...value, metadata: { title: '', strip: false } }),
+      'Source tags, such as location, device and date, are removed by default. Turn stripping off to keep them, or set a new title',
+      'Strip source tags',
+      () => !!value.metadata?.title || !stripsTags(value),
+      () => change({ ...value, metadata: opts.auto.settings.metadata }),
     );
     metadata.classList.add('metadata-setting');
     const titleLabel = el('label', 'setting-label');
@@ -360,17 +381,17 @@ export function mountSettings(
     titleInput.addEventListener('change', () =>
       change({
         ...value,
-        metadata: { title: titleInput.value, strip: value.metadata?.strip ?? false },
+        metadata: { title: titleInput.value, strip: stripsTags(value) },
       }),
     );
     titleLabel.append(titleInput);
     metadata.append(titleLabel);
-    const stripLabel = el('label', 'setting-label');
+    const stripLabel = el('label', 'switch-row', 'Strip source metadata');
     stripLabel.title =
       'Remove source metadata tags from the export. A title you enter above is still included';
     const stripInput = el('input') as HTMLInputElement;
     stripInput.type = 'checkbox';
-    stripInput.checked = value.metadata?.strip ?? false;
+    stripInput.checked = stripsTags(value);
     stripInput.setAttribute('aria-label', 'Strip source metadata');
     stripInput.addEventListener('change', () =>
       change({
@@ -378,7 +399,7 @@ export function mountSettings(
         metadata: { title: value.metadata?.title ?? '', strip: stripInput.checked },
       }),
     );
-    stripLabel.append(stripInput, document.createTextNode('Strip source metadata'));
+    stripLabel.append(stripInput);
     metadata.append(stripLabel);
     groups.push(metadata);
 
@@ -422,7 +443,7 @@ export function mountSettings(
       ? `${changes} ${changes === 1 ? 'change' : 'changes'}`
       : 'All automatic';
     changeCount.classList.toggle('is-changed', changes > 0);
-    const nextStructure = `${customTarget}:${next.container}:${!!next.video}:${!!next.audio}:${next.passthrough}:${next.transform?.rotate}:${next.transform?.crop}:${next.transform?.rect?.width}x${next.transform?.rect?.height}`;
+    const nextStructure = `${customTarget}:${next.container}:${!!next.video}:${!!next.audio}:${next.passthrough}:${next.transform?.rotate}:${next.transform?.crop}:${next.transform?.rect?.width}x${next.transform?.rect?.height}:${next.fit?.aspect}`;
     if (nextStructure !== structure) {
       const active = controls.contains(document.activeElement)
         ? (document.activeElement as HTMLElement)
@@ -440,6 +461,8 @@ export function mountSettings(
       }
     }
     patchControls(controls, opts, customTarget, next);
+    for (const { button, changed } of resets)
+      button.setAttribute('aria-disabled', String(!changed()));
   }
   function renderExportLabel(): void {
     if (busy || invalidTarget) exportButton.setAttribute('aria-disabled', 'true');

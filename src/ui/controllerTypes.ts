@@ -75,6 +75,8 @@ export type AppState =
       sinkKind: SinkPlan['kind'];
       elapsedMs: number;
       styleDropped?: boolean;
+      /** The in-memory file was downloaded or shared, so leaving no longer loses it. */
+      saved?: boolean;
       /** Review Focus 4: the new file is the same size as the original or bigger. */
       notSmaller: boolean;
       output: { blob: Blob | null; sizeBytes: number; url: string | null; info: SourceInfo };
@@ -107,6 +109,7 @@ export type AppAction =
   | { type: 'export'; confirmed?: boolean }
   | { type: 'cancel' }
   | { type: 'smaller' }
+  | { type: 'resultSaved' }
   | { type: 'failed'; notice: Notice }
   | { type: 'resetAll' }
   | { type: 'previewProxyReady'; url: string }

@@ -14,6 +14,7 @@ import { createOverlayLoader } from './controllerOverlay';
 import { audioMixSource, inputOf, smallerFor, validateSettings } from './controllerSettings';
 import type { AppAction, AppDeps, AppState, Loaded, Notice } from './controllerTypes';
 
+export { allSettingsChangeCount, gifChangeCount, hasUnsavedWork } from './changeCount';
 export { LARGE_FILE_BYTES } from './controllerTypes';
 export type { AppAction, AppDeps, AppState, Notice, Tool } from './controllerTypes';
 export {
@@ -22,7 +23,6 @@ export {
   audioMixSource,
   outputNameFor,
   smallerSettings,
-  allSettingsChangeCount,
   availableVideoCodecs,
   validateSettings,
   outputChangeCount,
@@ -374,7 +374,7 @@ export function createController(
           toPrepare(
             from,
             from.sinkKind === 'file-stream'
-              ? { tone: 'info', title: 'Export canceled', message: PARTIAL_FILE }
+              ? { tone: 'info', title: 'Export cancelled', message: PARTIAL_FILE }
               : undefined,
           );
         }
@@ -409,6 +409,9 @@ export function createController(
                 },
           );
         }
+        return;
+      case 'resultSaved':
+        if (state.kind === 'result') setState({ ...state, saved: true });
         return;
       case 'failed':
         cancelLoad();

@@ -1,9 +1,12 @@
+import { ALL_FORMATS, BlobSource, Input } from 'mediabunny';
 import { AUDIO_FORMATS } from '../core/audioExtract';
-import type { Settings, SourceInfo } from '../core/types';
+import { keptDuration, outputToSource } from '../core/cuts';
+import type { SourceInfo } from '../core/types';
 import { mountAudioPlayer } from './audioPlayer';
 import { compareByDefault, mountCompare } from './compare';
 import { codecLabel, type AppAction, type AppState } from './controller';
 import { el, icon } from './dom';
+import { inlineConfirm } from './inlineConfirm';
 import { formatBitrate, formatBytes, formatDuration } from './format';
 import { sizeMeter } from './progress';
 import { computePeaks } from './waveform';
@@ -25,7 +28,7 @@ interface Mounted {
 function statsTable(
   source: SourceInfo,
   output: SourceInfo,
-  trim: Settings['trim'],
+  keptSec: number,
   notSmaller: boolean,
   audioOnly: boolean,
   gifOnly = false,
@@ -84,7 +87,7 @@ function statsTable(
     tbody.append(tr);
   };
   row('Size', formatBytes(source.sizeBytes), formatBytes(output.sizeBytes));
-  const trimmed = trim.end - trim.start < source.durationSec - 0.05;
+  const trimmed = keptSec < source.durationSec - 0.05;
   const durationRow = () =>
     row(
       'Duration',
@@ -113,7 +116,11 @@ function statsTable(
   const total = el('tr', 'total');
   const th = el('th', undefined, notSmaller ? 'Change' : 'Reduction');
   th.scope = 'row';
-  const td = el('td', undefined, reductionText(source.sizeBytes, output.sizeBytes));
+  const td = el(
+    'td',
+    output.sizeBytes > source.sizeBytes ? 'is-larger' : undefined,
+    reductionText(source.sizeBytes, output.sizeBytes),
+  );
   td.colSpan = 2;
   total.append(th, td);
   tbody.append(total);
@@ -130,6 +137,20 @@ function reductionText(before: number, after: number): string {
   return `${-change}% larger`;
 }
 
+/** Peaks of the exported file itself, so cuts, added audio and levels are all in the shape. */
+async function outputPeaks(blob: Blob, signal: AbortSignal): Promise<Float32Array | null> {
+  const input = new Input({ source: new BlobSource(blob), formats: ALL_FORMATS });
+  try {
+    const end = await input.computeDuration();
+    return await computePeaks(input, { start: 0, end }, 64, signal);
+  } catch (err) {
+    console.warn('reading the new file for its waveform failed', err);
+    return null;
+  } finally {
+    input.dispose();
+  }
+}
+
 /** Result screen: verdict, wipe comparison, stats and the next actions. */
 export function renderResult(
   container: HTMLElement,
@@ -137,6 +158,8 @@ export function renderResult(
   dispatch: (a: AppAction) => void,
 ): Mounted {
   const { output, source } = state;
+  const { trim, cuts } = state.settings;
+  let saved = !!state.saved;
   const audioOnly = state.tool === 'audio';
   const gifOnly = state.tool === 'gif';
   // WAV is lossless, so no setting makes it smaller and there is nothing to suggest.
@@ -262,9 +285,7 @@ export function renderResult(
       ]
         .filter(Boolean)
         .join(' · '),
-      peaks: output.url
-        ? computePeaks(state.input, state.audioSettings.trim, 64, peaksAbort.signal)
-        : Promise.resolve(null),
+      peaks: output.blob ? outputPeaks(output.blob, peaksAbort.signal) : Promise.resolve(null),
     });
     canvas.append(host);
   } else if (gifOnly && output.url) {
@@ -280,7 +301,7 @@ export function renderResult(
       output: output.url,
       originalInfo: source,
       outputInfo: output.info,
-      offsetSec: state.settings.trim.start,
+      toSource: (time) => outputToSource(time, trim, cuts) ?? trim.end,
       compareOff: !compareByDefault(source, !!state.previewProxyUrl),
     });
     canvas.append(host);
@@ -305,6 +326,7 @@ export function renderResult(
     // The visible label stays one short verb; the name carries the file so it is announced.
     download.setAttribute('aria-label', `Download ${state.outputName}`);
     download.append(icon('i-down'), 'Download');
+    download.addEventListener('click', () => dispatch({ type: 'resultSaved' }));
     deliver.append(download, el('p', 'file-out', state.outputName));
   }
   const shareNote = el('p', 'note share-note');
@@ -316,15 +338,21 @@ export function renderResult(
     share.append(icon('i-share'), 'Share');
     share.addEventListener('click', () => {
       const file = new File([blob], state.outputName, { type: blob.type });
-      navigator.share({ files: [file] }).catch((err: unknown) => {
-        if (err instanceof DOMException && err.name === 'AbortError') return;
-        console.error('sharing failed', err);
-        shareNote.textContent =
-          state.sinkKind === 'file-stream'
-            ? 'Sharing did not work here. The file is saved where you chose.'
-            : 'Sharing did not work here. Use Download instead.';
-        shareNote.hidden = false;
-      });
+      navigator.share({ files: [file] }).then(
+        () => {
+          // The share can settle after this result has gone.
+          if (!peaksAbort.signal.aborted) dispatch({ type: 'resultSaved' });
+        },
+        (err: unknown) => {
+          if (err instanceof DOMException && err.name === 'AbortError') return;
+          console.error('sharing failed', err);
+          shareNote.textContent =
+            state.sinkKind === 'file-stream'
+              ? 'Sharing did not work here. The file is saved where you chose.'
+              : 'Sharing did not work here. Use Download instead.';
+          shareNote.hidden = false;
+        },
+      );
     });
     deliver.append(share);
   }
@@ -333,14 +361,7 @@ export function renderResult(
 
   const stats = el('div', 'stats-block');
   stats.append(
-    statsTable(
-      source,
-      output.info,
-      audioOnly && state.audioSettings ? state.audioSettings.trim : state.settings.trim,
-      state.notSmaller,
-      audioOnly,
-      gifOnly,
-    ),
+    statsTable(source, output.info, keptDuration(trim, cuts), state.notSmaller, audioOnly, gifOnly),
   );
   side.append(stats);
 
@@ -356,11 +377,22 @@ export function renderResult(
     smaller.addEventListener('click', () => dispatch({ type: 'smaller' }));
     actions.append(smaller);
   }
+  const back = el('button', 'btn', 'Back to editing');
+  back.type = 'button';
+  back.addEventListener('click', () => dispatch({ type: 'setTool', tool: state.tool }));
   const restart = el('button', 'btn btn-text');
   restart.type = 'button';
   restart.append(icon('i-restart'), 'Start over');
-  restart.addEventListener('click', () => dispatch({ type: 'reset' }));
-  actions.append(restart);
+  const confirmRestart = inlineConfirm(restart, {
+    question: () =>
+      state.sinkKind === 'file-stream' || saved
+        ? null
+        : 'The new file has not been downloaded. Starting over discards it.',
+    confirmLabel: 'Discard and start over',
+    cancelClass: 'btn btn-text',
+    onConfirm: () => dispatch({ type: 'reset' }),
+  });
+  actions.append(back, restart, confirmRestart.cancel, confirmRestart.status);
   side.append(actions);
 
   // Only a video comparison benefits from the wide layout.
@@ -373,8 +405,11 @@ export function renderResult(
   figure.focus();
 
   return {
-    update() {},
+    update(value) {
+      if (value.kind === 'result') saved = !!value.saved;
+    },
     destroy() {
+      confirmRestart.destroy();
       theater?.destroy();
       document.body.classList.remove('is-theater');
       peaksAbort.abort();

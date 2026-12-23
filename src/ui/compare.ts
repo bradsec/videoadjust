@@ -46,8 +46,8 @@ export interface CompareOptions {
   output: string;
   originalInfo: SourceInfo;
   outputInfo: SourceInfo;
-  /** Where the output starts in the original (the trim start), in seconds. */
-  offsetSec?: number;
+  /** The time in the original that matches a time in the output, past the trim start and cuts. */
+  toSource(outputSec: number): number;
   /** Start with the new video alone and a Compare with original button. */
   compareOff?: boolean;
 }
@@ -60,10 +60,9 @@ const shortEdge = (info: SourceInfo) =>
 
 /**
  * Wipe comparison: the new video stacked over the original and clipped to the right of the
- * divider. The new video leads; the original follows it, offset by the trim start.
+ * divider. The new video leads; the original follows it at the matching source time.
  */
 export function mountCompare(host: HTMLElement, opts: CompareOptions): { destroy(): void } {
-  const offset = opts.offsetSec ?? 0;
   const fps = opts.outputInfo.video?.fps || 30;
 
   const stage = el('div', 'stage compare-stage');
@@ -223,7 +222,7 @@ export function mountCompare(host: HTMLElement, opts: CompareOptions): { destroy
 
   function follow(exact: boolean): void {
     if (!originalPlayable || original.readyState === 0) return;
-    const target = output.currentTime + offset;
+    const target = opts.toSource(output.currentTime);
     if (exact ? original.currentTime !== target : needsResync(target, original.currentTime))
       original.currentTime = target;
     if (output.paused && !original.paused) original.pause();

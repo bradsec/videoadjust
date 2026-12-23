@@ -53,8 +53,9 @@ export function showPanel(
     const panel: PreparePanel['panel'] = { resetAll, update() {}, setBusy() {} };
     return { panel, changeTransform: undefined };
   }
-  if (value.tool === 'gif' && value.gifSettings) {
+  if (value.tool === 'gif' && value.gifSettings && value.gifAuto) {
     const gif = mountGifPanel(panelHost, {
+      auto: value.gifAuto,
       value: value.gifSettings,
       source: value.source,
       transform: value.settings.transform,

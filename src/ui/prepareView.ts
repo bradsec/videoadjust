@@ -14,6 +14,7 @@ import { mountFitPanel } from './fitPanel';
 import { mountCaptionPanel } from './captionPanel';
 import { type AppAction, type AppState, type Tool, allSettingsChangeCount } from './controller';
 import { el, icon, INSPECTOR_GROUP } from './dom';
+import { mountChooseAnother } from './dropZone';
 import { mountLivePreview } from './livePreview';
 import { mountMixWaveform } from './mixWaveform';
 import { mountOverlayEditor } from './overlayEditor';
@@ -230,10 +231,11 @@ export function renderPrepare(
     previewHost.remove();
   };
   video.addEventListener('error', showPreviewUnplayable);
-  const another = el('button', 'btn btn-text another', 'Choose another video');
-  another.type = 'button';
-  another.addEventListener('click', () => dispatch({ type: 'reset' }));
-  head.append(another);
+  const another = mountChooseAnother(
+    () => allSettingsChangeCount(current) > 0,
+    (file) => dispatch({ type: 'pick', file }),
+  );
+  head.append(another.node);
   // File, then preview, then the two kinds of edit, each under its own heading like Trim.
   const {
     section: editSection,
@@ -489,6 +491,7 @@ export function renderPrepare(
     destroy() {
       destroyed = true;
       theater.destroy();
+      another.destroy();
       panel?.resetAll.destroy();
       void frameSink?.abort();
       if (frameUrl) URL.revokeObjectURL(frameUrl);

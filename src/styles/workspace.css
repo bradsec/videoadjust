@@ -194,6 +194,18 @@
   padding-top: 0;
   padding-bottom: var(--s-3);
 }
+/* Choose another video, with its inline question under it. */
+.another {
+  display: flex;
+  flex-wrap: wrap;
+  max-width: 30rem;
+}
+.another .setting-help {
+  flex-basis: 100%;
+}
+.another .setting-help:not(:empty) {
+  padding-inline: var(--s-3);
+}
 .edit-section {
   padding-block: var(--s-4);
   border-bottom: 1px solid var(--line);
@@ -304,45 +316,47 @@
   border: 2px solid var(--accent);
   background: var(--stage-bg);
   border-radius: 50%;
+  /* Inside the guide, so a full-frame crop still shows every handle whole. */
+  --in: 12px;
   transform: translate(-50%, -50%);
 }
 .crop-handle-nw {
-  left: 0;
-  top: 0;
+  left: var(--in);
+  top: var(--in);
   cursor: nwse-resize;
 }
 .crop-handle-n {
   left: 50%;
-  top: 0;
+  top: var(--in);
   cursor: ns-resize;
 }
 .crop-handle-ne {
-  left: 100%;
-  top: 0;
+  left: calc(100% - var(--in));
+  top: var(--in);
   cursor: nesw-resize;
 }
 .crop-handle-e {
-  left: 100%;
+  left: calc(100% - var(--in));
   top: 50%;
   cursor: ew-resize;
 }
 .crop-handle-se {
-  left: 100%;
-  top: 100%;
+  left: calc(100% - var(--in));
+  top: calc(100% - var(--in));
   cursor: nwse-resize;
 }
 .crop-handle-s {
   left: 50%;
-  top: 100%;
+  top: calc(100% - var(--in));
   cursor: ns-resize;
 }
 .crop-handle-sw {
-  left: 0;
-  top: 100%;
+  left: var(--in);
+  top: calc(100% - var(--in));
   cursor: nesw-resize;
 }
 .crop-handle-w {
-  left: 0;
+  left: var(--in);
   top: 50%;
   cursor: ew-resize;
 }
