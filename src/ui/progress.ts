@@ -104,7 +104,7 @@ export function mountProgress(
   cancel.append(icon('i-stop'), 'Cancel export');
   cancel.addEventListener('click', () => {
     cancel.disabled = true;
-    cancel.replaceChildren(icon('i-stop'), 'Canceling');
+    cancel.replaceChildren(icon('i-stop'), 'Cancelling');
     opts.onCancel();
   });
 

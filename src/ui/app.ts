@@ -4,6 +4,7 @@ import {
   type AppDeps,
   type AppState,
   type Notice,
+  hasUnsavedWork,
 } from './controller';
 import { el, icon } from './dom';
 import { mountDropZone } from './dropZone';
@@ -43,16 +44,21 @@ export function createApp(
   // The browser would otherwise navigate to a file dropped outside the zone.
   window.addEventListener('dragover', (e) => e.preventDefault());
   window.addEventListener('drop', (e) => e.preventDefault());
+  window.addEventListener('beforeunload', (e) => {
+    if (hasUnsavedWork(state())) e.preventDefault();
+  });
 
   function render(): void {
     const s = state();
     renderNotice(s);
-    status.textContent =
+    const message =
       s.kind === 'drop' && s.reading
         ? `Reading ${s.reading}`
         : s.kind === 'result'
           ? 'Export finished'
           : '';
+    // Writing the same text again would announce it again.
+    if (status.textContent !== message) status.textContent = message;
     // The drop screen stays mounted across notice changes so the picker keeps focus.
     if (s.kind === mountedKind && s.kind === 'drop') return;
     if (s.kind === mountedKind && mounted) {

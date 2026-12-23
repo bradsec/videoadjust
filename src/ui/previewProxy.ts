@@ -125,7 +125,7 @@ export function mountPreviewProxy(
       .catch((error: unknown) => console.warn('Could not cancel preview', error));
     endStream(!original);
     actions.hidden = true;
-    say(original ? null : 'Preview preparation canceled.');
+    say(original ? null : 'Preview preparation cancelled.');
     notices.sound.hidden = !previewSoundUnavailable(video, state.source);
     if (!original) return;
     await stopped;

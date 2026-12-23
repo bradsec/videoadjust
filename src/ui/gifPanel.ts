@@ -9,12 +9,14 @@ import {
   type GifSettings,
 } from '../core/gifExport';
 import type { Settings, SourceInfo } from '../core/types';
+import { gifChangeCount } from './controller';
 import { el, icon, INSPECTOR_GROUP } from './dom';
 import { formatDuration } from './format';
 
 export function mountGifPanel(
   host: HTMLElement,
   opts: {
+    auto: GifSettings;
     value: GifSettings;
     source: SourceInfo;
     transform: Settings['transform'];
@@ -65,7 +67,8 @@ export function mountGifPanel(
   const details = el('details', 'adjust');
   details.name = INSPECTOR_GROUP;
   const disclosure = el('summary');
-  disclosure.append('Output', icon('i-chev'));
+  const changeCount = el('span', 'adjust-state');
+  disclosure.append('Output', changeCount, icon('i-chev'));
   const controls = el('div', 'settings-controls');
   details.append(disclosure, controls);
 
@@ -115,6 +118,15 @@ export function mountGifPanel(
     ],
     (next) => opts.onChange({ ...value, loop: next }),
   );
+  loop
+    .closest('.setting')
+    ?.append(
+      el(
+        'p',
+        'setting-help',
+        'Boomerang plays the clip forward then backward, which nearly doubles the frames.',
+      ),
+    );
   const colors = select(
     'Colours',
     'Maximum colours per frame. Fewer colours can make a smaller file but lose subtle shades',
@@ -195,7 +207,12 @@ export function mountGifPanel(
     const seconds = gifPlaybackSeconds(next.trim, next.fps, next.loop, next.cuts);
     heading.textContent = `${dimensions.width}x${dimensions.height} GIF`;
     sub.textContent = `${frames} frames · ${Number(next.fps.toFixed(2))} fps · ${formatDuration(seconds)}`;
-    big.textContent = `${frames} frames · ${dimensions.width}x${dimensions.height}`;
+    big.textContent = `${frames} frames`;
+    const changes = gifChangeCount(next, opts.auto);
+    changeCount.textContent = changes
+      ? `${changes} ${changes === 1 ? 'change' : 'changes'}`
+      : 'All automatic';
+    changeCount.classList.toggle('is-changed', changes > 0);
     warning.textContent =
       gifBudgetError(dimensions.width, dimensions.height, frames, seconds) ?? '';
     warning.hidden = !warning.textContent;

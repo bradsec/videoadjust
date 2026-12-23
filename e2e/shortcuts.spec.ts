@@ -40,7 +40,7 @@ test('Space controls the preview only outside controls and editors', async ({ pa
   await number.focus();
   await number.press('Space');
   await expect(play).toBeVisible();
-  const theater = page.getByRole('button', { name: 'Theater mode' });
+  const theater = page.getByRole('button', { name: 'Theatre mode' });
   await theater.focus();
   await theater.press('Space');
   await expect(play).toBeVisible();

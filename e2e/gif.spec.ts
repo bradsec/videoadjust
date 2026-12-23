@@ -137,3 +137,28 @@ test(
     await expect(warning).toBeInViewport();
   },
 );
+
+test('the GIF summary fits the inspector and counts its own changes', async ({ page }) => {
+  await page.setViewportSize({ width: 1100, height: 800 });
+  await page.goto('/');
+  await page.setInputFiles(
+    '#file',
+    new URL('../tests/fixtures/long-31s.mp4', import.meta.url).pathname,
+  );
+  await page.getByRole('tab', { name: 'GIF', exact: true }).click();
+  const panel = page.getByRole('region', { name: 'GIF summary' });
+  await expect(panel.locator('.export-estimate-big')).toHaveText(/^\d+ frames$/);
+  for (const width of [1100, 1280, 1440]) {
+    await page.setViewportSize({ width, height: 800 });
+    const overflow = await page
+      .locator('.inspector')
+      .evaluate((node) => node.scrollWidth - node.clientWidth);
+    expect(overflow).toBeLessThanOrEqual(0);
+  }
+  const state = panel.locator('.adjust .adjust-state');
+  await expect(state).toHaveText('All automatic');
+  await panel.locator('summary').click();
+  await expect(panel.getByText(/Boomerang plays/)).toBeVisible();
+  await panel.getByLabel('Loop', { exact: true }).selectOption('once');
+  await expect(state).toHaveText('1 change');
+});

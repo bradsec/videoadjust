@@ -22,6 +22,9 @@
   background: var(--scrim);
   font-size: var(--fs-14);
 }
+.working .file-line {
+  padding-top: var(--s-4);
+}
 .run {
   display: grid;
   gap: var(--s-4);
@@ -224,6 +227,9 @@
   gap: var(--s-2) var(--s-3);
   min-width: 0;
 }
+.compare-bar .scrub {
+  flex-wrap: wrap;
+}
 .scrub > .btn:first-child {
   min-width: 108px;
 }
@@ -293,6 +299,9 @@ table.stats {
   font-weight: 650;
   color: var(--accent-text);
 }
+.stats tr.total td.is-larger {
+  color: inherit;
+}
 .actions {
   display: flex;
   flex-wrap: wrap;
@@ -302,6 +311,9 @@ table.stats {
 }
 .actions .btn:first-child svg.i {
   color: var(--accent-text);
+}
+.actions .setting-help {
+  flex-basis: 100%;
 }
 .actions .is-suggested {
   border-color: var(--accent);

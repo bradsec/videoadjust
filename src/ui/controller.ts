@@ -11,6 +11,7 @@ import { createExportFlow, PARTIAL_FILE } from './controllerExport';
 import { createSourceLoader } from './controllerSource';
 import { createOverlayLoader } from './controllerOverlay';
 import {
+  allSettingsChangeCount,
   audioMixSource,
   inputOf,
   preserveQuality,
@@ -23,6 +24,7 @@ export { LARGE_FILE_BYTES } from './controllerTypes';
 export type { AppAction, AppDeps, AppState, Notice, Tool } from './controllerTypes';
 export {
   codecLabel,
+  gifChangeCount,
   inputOf,
   audioMixSource,
   outputNameFor,
@@ -377,7 +379,7 @@ export function createController(
           toPrepare(
             from,
             from.sinkKind === 'file-stream'
-              ? { tone: 'info', title: 'Export canceled', message: PARTIAL_FILE }
+              ? { tone: 'info', title: 'Export cancelled', message: PARTIAL_FILE }
               : undefined,
           );
         }
@@ -412,6 +414,9 @@ export function createController(
                 },
           );
         }
+        return;
+      case 'resultSaved':
+        if (state.kind === 'result') setState({ ...state, saved: true });
         return;
       case 'failed':
         cancelLoad();
@@ -493,6 +498,20 @@ export function createController(
   }
 
   return { dispatch, getState: () => state };
+}
+
+/** Whether leaving the page now would lose an export, a file not yet downloaded, or edits. */
+export function hasUnsavedWork(state: AppState): boolean {
+  switch (state.kind) {
+    case 'drop':
+      return false;
+    case 'prepare':
+      return !!state.exporting || allSettingsChangeCount(state) > 0;
+    case 'working':
+      return true;
+    case 'result':
+      return state.sinkKind === 'memory' && !state.saved;
+  }
 }
 
 /** A memory confirm was asked for one estimate; a change to trim or settings voids it. */

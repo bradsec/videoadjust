@@ -43,7 +43,7 @@ test('Cancel and Escape preserve settings; Confirm reset restores all defaults',
   await card.locator('summary').click();
   const precision = card.getByLabel('Trim precision', { exact: true });
   await precision.selectOption('exact');
-  await page.getByRole('button', { name: 'Theater mode', exact: true }).click();
+  await page.getByRole('button', { name: 'Theatre mode', exact: true }).click();
   const changed = await count.textContent();
 
   await reset.click();
@@ -99,7 +99,7 @@ test('Cancel and Escape preserve settings; Confirm reset restores all defaults',
     'aria-selected',
     'true',
   );
-  await expect(page.getByRole('button', { name: 'Theater mode', exact: true })).toHaveAttribute(
+  await expect(page.getByRole('button', { name: 'Theatre mode', exact: true })).toHaveAttribute(
     'aria-pressed',
     'true',
   );

@@ -8,6 +8,7 @@ import type { Input } from 'mediabunny';
 import { targetVideoBitrate } from '../core/autoSettings';
 import { hasAudioProcessing, normalizeAudioProcessing } from '../core/audioProcess';
 import { hasAudioMix, normalizeAudioMix, type AddedAudio } from '../core/audioMix';
+import type { GifSettings } from '../core/gifExport';
 import { hasOverlays, normalizeOverlays } from '../core/overlays';
 import { hasCaptions, normalizeCaptions } from '../core/captions';
 import { DEFAULT_FIT, normalizeFit } from '../core/fit';
@@ -132,12 +133,7 @@ export function allSettingsChangeCount(state: Loaded & { addingAudio?: boolean }
           caps,
         )
       : 0;
-  const gifChanges =
-    gifSettings && gifAuto
-      ? (['size', 'fps', 'loop', 'colors', 'compression'] as const).filter(
-          (key) => gifSettings[key] !== gifAuto[key],
-        ).length
-      : 0;
+  const gifChanges = gifSettings && gifAuto ? gifChangeCount(gifSettings, gifAuto) : 0;
   const overlays = normalizeOverlays(settings.overlays);
   const defaultOverlays = normalizeOverlays(auto.settings.overlays);
   // Disabled effects can still hold edited settings that Reset all must clear.
@@ -164,6 +160,13 @@ export function allSettingsChangeCount(state: Loaded & { addingAudio?: boolean }
     Number(!!state.addingAudio) +
     Number(!!state.overlayAssets?.image && !settings.overlays?.image.enabled)
   );
+}
+
+/** Changes shown on the GIF Output section. */
+export function gifChangeCount(value: GifSettings, auto: GifSettings): number {
+  return (['size', 'fps', 'loop', 'colors', 'compression'] as const).filter(
+    (key) => value[key] !== auto[key],
+  ).length;
 }
 
 const CONTAINER_VIDEO: Record<Container, VideoCodecId[]> = {

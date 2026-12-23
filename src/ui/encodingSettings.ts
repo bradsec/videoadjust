@@ -26,10 +26,19 @@ const videoCodecs: VideoCodecId[] = ['avc', 'hevc', 'av1', 'vp9'];
 const audioCodecs: AudioCodecId[] = ['aac', 'opus'];
 const audioRates = [64_000, 96_000, 128_000, 160_000];
 export const audioLabels: Record<AudioCodecId, string> = { aac: 'AAC', opus: 'Opus' };
+/** Source tags are stripped unless the user turned that off. */
+export const stripsTags = (s: Settings): boolean => s.metadata?.strip ?? true;
 export const formatFps = (fps: number): string => String(Math.round(fps * 100) / 100);
 
 type Fields = {
-  group(name: string, tip: string, automatic: string, reset: () => void): HTMLElement;
+  /** `changed` says whether the setting differs from its automatic value, so reset has work to do. */
+  group(
+    name: string,
+    tip: string,
+    automatic: string,
+    changed: () => boolean,
+    reset: () => void,
+  ): HTMLElement;
   select(
     section: HTMLElement,
     name: string,
@@ -68,6 +77,7 @@ export function renderVideoSettings(
       'Video codec',
       'Choose how video is compressed. H.264 suits most players; other codecs can save space but need player support',
       codecLabel(autoVideo.codec),
+      () => state.value.video?.codec !== autoVideo.codec,
       () => change({ ...state.value, video: { ...state.value.video!, codec: autoVideo.codec } }),
     );
     select(
@@ -88,6 +98,8 @@ export function renderVideoSettings(
       'Resolution',
       'Choose the output frame dimensions. Lower for fewer pixels and a smaller file; frames are never upscaled',
       `${Math.min(autoSize.width, autoSize.height)}p`,
+      () =>
+        state.value.video?.width !== autoSize.width || state.value.video.height !== autoSize.height,
       () => {
         state.setPreferredEdge(null);
         change({
@@ -135,6 +147,7 @@ export function renderVideoSettings(
       'Frame rate',
       'Frames per second in the export. Lower for a smaller file and less smooth motion; frame rate is never raised above the source',
       `${formatFps(autoVideo.fps)} fps`,
+      () => state.value.video?.fps !== autoVideo.fps,
       () => change({ ...state.value, video: { ...state.value.video!, fps: autoVideo.fps } }),
     );
     const rates = [...new Set([15, 24, 30, autoVideo.fps, opts.source.video.fps])]
@@ -153,6 +166,7 @@ export function renderVideoSettings(
       'Seekability',
       'Set the time between keyframes. Shorter intervals improve seeking but can increase file size',
       'Default',
+      () => !!state.value.keyFrameInterval,
       () => change({ ...state.value, keyFrameInterval: null }),
     );
     seekability.classList.add('seek-setting');
@@ -181,26 +195,19 @@ export function renderVideoSettings(
       targetVideoBitrate(video.codec, video.width, video.height, video.fps),
       opts.source.video.bitrate ?? Infinity,
     );
+    const autoBitrate = () => {
+      const current = state.value.video!;
+      return Math.min(
+        targetVideoBitrate(current.codec, current.width, current.height, current.fps),
+        opts.source.video!.bitrate ?? Infinity,
+      );
+    };
     const quality = group(
       'Quality',
       'Video bitrate as a percentage of the automatic bitrate. Lower for a smaller file; raise for more detail, with Target size off',
       '100%',
-      () =>
-        change({
-          ...state.value,
-          video: {
-            ...state.value.video!,
-            bitrate: Math.min(
-              targetVideoBitrate(
-                state.value.video!.codec,
-                state.value.video!.width,
-                state.value.video!.height,
-                state.value.video!.fps,
-              ),
-              opts.source.video!.bitrate ?? Infinity,
-            ),
-          },
-        }),
+      () => Math.round((state.value.video!.bitrate / autoBitrate()) * 100) !== 100,
+      () => change({ ...state.value, video: { ...state.value.video!, bitrate: autoBitrate() } }),
     );
     quality.classList.add('quality-setting');
     const maxPercent = Math.min(
@@ -224,15 +231,11 @@ export function renderVideoSettings(
     });
     slider.addEventListener('change', () => {
       const current = state.value.video!;
-      const currentBaseline = Math.min(
-        targetVideoBitrate(current.codec, current.width, current.height, current.fps),
-        opts.source.video!.bitrate ?? Infinity,
-      );
       change({
         ...state.value,
         video: {
           ...current,
-          bitrate: Math.round((currentBaseline * Number(slider.value)) / 100),
+          bitrate: Math.round((autoBitrate() * Number(slider.value)) / 100),
         },
       });
     });
@@ -264,6 +267,7 @@ export function renderAudioSettings(
       'Audio codec',
       'Choose how audio is compressed. AAC suits most MP4 players; WebM requires Opus audio',
       audioLabels[automatic.codec],
+      () => state.value.audio?.codec !== automatic.codec,
       () =>
         change({
           ...state.value,
@@ -293,6 +297,7 @@ export function renderAudioSettings(
         'Audio bitrate',
         'Bits per second used for audio. Lower for a smaller file; raise to preserve more sound detail',
         formatBitrate(automatic.bitrate),
+        () => state.value.audio?.bitrate !== automatic.bitrate,
         () =>
           change({
             ...state.value,
@@ -395,7 +400,7 @@ export function patchControls(
   const stripInput = controls.querySelector<HTMLInputElement>(
     'input[aria-label="Strip source metadata"]',
   );
-  if (stripInput) stripInput.checked = next.metadata?.strip ?? false;
+  if (stripInput) stripInput.checked = stripsTags(next);
   selected('Audio codec', next.audio?.codec ?? 'none');
   if (next.audio) {
     const bitrate = controls.querySelector<HTMLSelectElement>('select[aria-label="Audio bitrate"]');

@@ -10,6 +10,7 @@ import type { Capabilities, Settings, SourceInfo } from '../../src/core/types';
 import {
   createController,
   allSettingsChangeCount,
+  hasUnsavedWork,
   LARGE_FILE_BYTES,
   type AppDeps,
   type AppState,
@@ -942,6 +943,35 @@ describe('export flow', () => {
     if (trimmed.kind !== 'prepare') throw new Error('Expected prepare');
     expect(trimmed.settings.video!.bitrate).toBeGreaterThan(bitrate);
     expect(trimmed.settings.targetRetryScale).toBeUndefined();
+  });
+
+  it('counts edits, exports and undownloaded results as unsaved work', async () => {
+    const t = exportSetup();
+    expect(hasUnsavedWork({ kind: 'drop' })).toBe(false);
+    expect(hasUnsavedWork(t.ctl.getState())).toBe(false);
+    t.ctl.dispatch({ type: 'setTrim', value: { start: 0, end: 1.5 } });
+    expect(hasUnsavedWork(t.ctl.getState())).toBe(true);
+    t.ctl.dispatch({ type: 'resetAll' });
+    t.ctl.dispatch({ type: 'export' });
+    await flush();
+    expect(t.ctl.getState().kind).toBe('working');
+    expect(hasUnsavedWork(t.ctl.getState())).toBe(true);
+    t.resolve();
+    await flush();
+    await flush();
+    const result = t.ctl.getState();
+    expect(result.kind).toBe('result');
+    expect(hasUnsavedWork(result)).toBe(true);
+    const revoke = vi.spyOn(URL, 'revokeObjectURL');
+    t.ctl.dispatch({ type: 'resultSaved' });
+    expect(hasUnsavedWork(t.ctl.getState())).toBe(false);
+    expect(revoke).not.toHaveBeenCalled();
+    revoke.mockRestore();
+  });
+
+  it('a result written to disk is not unsaved work', async () => {
+    const result = await toResult(exportSetup({ fileStreamSave: true }));
+    expect(hasUnsavedWork(result)).toBe(false);
   });
 
   it('Make it smaller picks the next size step and revokes the output URL', async () => {

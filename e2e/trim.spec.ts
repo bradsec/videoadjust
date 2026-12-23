@@ -5,7 +5,7 @@ const longFixture = new URL('../tests/fixtures/long-31s.mp4', import.meta.url).p
 const streamingFixture = new URL('../tests/fixtures/long-eac3.mp4', import.meta.url).pathname;
 const eac3Fixture = new URL('../tests/fixtures/h264-eac3.mp4', import.meta.url).pathname;
 
-test('thumbnail density follows strip geometry and grows in Theater mode', async ({ page }) => {
+test('thumbnail density follows strip geometry and grows in Theatre mode', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto('/');
   await page.setInputFiles('#file', longFixture);
@@ -37,7 +37,7 @@ test('thumbnail density follows strip geometry and grows in Theater mode', async
   expect(Math.abs(resolution.height - tile.height * resolution.scale)).toBeLessThanOrEqual(2);
 
   await page.setViewportSize({ width: 1920, height: 1080 });
-  await page.getByRole('button', { name: 'Theater mode' }).click();
+  await page.getByRole('button', { name: 'Theatre mode' }).click();
   await expect.poll(() => tiles.count()).toBeGreaterThan(desktopCount);
   await expect.poll(() => tiles.count()).toBeGreaterThan(12);
   expect(Math.abs((await tiles.count()) - (await expected()))).toBeLessThanOrEqual(1);
@@ -224,6 +224,7 @@ test('preview proxy plays, survives export for comparison, and is released on St
   await expect(page.locator('.compare-stage video:visible')).toHaveCount(2);
   await expect(page.getByRole('slider', { name: 'Wipe position' })).toBeVisible();
   await page.getByRole('button', { name: 'Start over' }).click();
+  await page.getByRole('button', { name: 'Discard and start over' }).click();
   expect(
     await page.evaluate(
       (url) => (window as Window & { revoked?: string[] }).revoked?.includes(url),
@@ -244,7 +245,7 @@ test('preview proxy Cancel and Use original choose separate outcomes', async ({
   await page.setInputFiles('#file', eac3Fixture);
   await expect(page.locator('.preview-proxy-status')).toContainText('Preparing preview');
   await page.getByRole('button', { name: 'Cancel', exact: true }).click();
-  await expect(page.locator('.preview-proxy-status')).toHaveText('Preview preparation canceled.');
+  await expect(page.locator('.preview-proxy-status')).toHaveText('Preview preparation cancelled.');
   await expect(page.locator('.preview-audio-note')).toBeVisible();
   await expect(page.locator('.preview-video')).not.toHaveAttribute('src', /^blob:/);
   await page.getByRole('button', { name: 'Choose another video' }).click();
@@ -286,7 +287,7 @@ test('streamed preview copy plays before it is done, with centred status and Can
   // Cancel and Use original leave once the copy is done, so playback started before that.
   await expect(cancel).toBeVisible();
   await cancel.click();
-  await expect(status).toHaveText('Preview preparation canceled.');
+  await expect(status).toHaveText('Preview preparation cancelled.');
   await expect(preview).not.toHaveAttribute('src', /^blob:/);
 });
 
@@ -686,7 +687,7 @@ test.describe('with a video loaded', () => {
     const strip = page.locator('.trim-strip');
     const ruler = page.locator('.trim-ruler');
     const before = (await strip.boundingBox())!.width;
-    await page.getByRole('button', { name: 'Theater mode' }).click();
+    await page.getByRole('button', { name: 'Theatre mode' }).click();
     await expect.poll(async () => (await strip.boundingBox())!.width).toBeGreaterThan(before);
     await expect
       .poll(async () => (await ruler.boundingBox())!.width)

@@ -180,7 +180,7 @@ test('preview label follows the selected style and original view', async ({ page
     expect(labelBox.x + labelBox.width).toBeLessThanOrEqual(frameBox.x + frameBox.width);
     expect(labelBox.y + labelBox.height).toBeLessThanOrEqual(frameBox.y + frameBox.height);
   }
-  await page.getByRole('button', { name: 'Theater mode' }).click();
+  await page.getByRole('button', { name: 'Theatre mode' }).click();
   await expect(label).toBeVisible();
   const theaterFrame = (await frame.boundingBox())!;
   const theaterLabel = (await label.boundingBox())!;

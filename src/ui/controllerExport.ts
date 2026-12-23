@@ -209,7 +209,7 @@ export function createExportFlow(
       if (err instanceof ConversionCanceledError) {
         toPrepare(
           base,
-          partial ? { tone: 'info', title: 'Export canceled', message: PARTIAL_FILE } : undefined,
+          partial ? { tone: 'info', title: 'Export cancelled', message: PARTIAL_FILE } : undefined,
         );
       } else if (err instanceof ConversionInvalidError) {
         toPrepare(base, {

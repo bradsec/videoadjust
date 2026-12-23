@@ -156,6 +156,22 @@
   }
 }
 
+/* A short screen cannot hold the video, the action bar and a setting at once, so the video
+   scrolls away and the bar drops its extra line. */
+@media (max-width: 699px) and (max-height: 599px) {
+  html:has(.prepare-regions) {
+    scroll-padding-top: 0;
+  }
+  .preview-host > .preview-video,
+  .live-preview-stage {
+    position: relative;
+    top: auto;
+  }
+  .dock-note.is-small-source {
+    display: none;
+  }
+}
+
 /* Tablet and up: rounded footage within the gutter, cue rows side by side. */
 @media (min-width: 700px) {
   main {
@@ -183,6 +199,7 @@
   }
   .another {
     justify-self: end;
+    justify-content: flex-end;
   }
   .hero h1 {
     font-size: var(--fs-40);
@@ -327,14 +344,15 @@
   .export-summary .meter {
     order: 4;
   }
+  /* The large estimate just above states both sizes. */
+  .export-summary .meter-labels {
+    display: none;
+  }
   .export-optimal {
     order: 5;
   }
   .export-warning {
     order: 6;
-  }
-  .export-summary .spec > .setting-reason {
-    order: 7;
   }
   .btn-go {
     order: 8;
@@ -441,6 +459,7 @@
 }
 
 @media (hover: none) and (pointer: coarse) {
+  .dropzone .hint,
   .theater-toggle {
     display: none;
   }

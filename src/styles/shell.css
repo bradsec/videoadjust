@@ -133,6 +133,11 @@ svg.i .i-fill {
   color: var(--text-2);
   white-space: nowrap;
 }
+@media (max-width: 359px) {
+  .local {
+    white-space: normal;
+  }
+}
 .local svg.i {
   width: 16px;
   height: 16px;
@@ -195,6 +200,7 @@ footer a {
 .top .help-link {
   flex: none;
   width: 36px;
+  min-width: 36px;
   min-height: 36px;
   padding: 0;
   justify-content: center;

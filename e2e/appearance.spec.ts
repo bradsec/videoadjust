@@ -136,3 +136,95 @@ test('phone taps do not zoom the page', { tag: '@mobile' }, async ({ page }) => 
   expect(look.small).toEqual([]);
   expect(look.pageWidth).toBeLessThanOrEqual(look.viewWidth);
 });
+
+test('header actions are round and clear of the privacy note on narrow screens', async ({
+  page,
+}) => {
+  await page.goto('/');
+  for (const width of [320, 344, 360, 1280]) {
+    await page.setViewportSize({ width, height: 700 });
+    const help = (await page.locator('.help-link').boundingBox())!;
+    expect(help.width).toBe(help.height);
+    const note = await page.locator('.local').evaluate((node) => {
+      const range = document.createRange();
+      range.selectNodeContents(node);
+      return range.getBoundingClientRect().right;
+    });
+    expect(note).toBeLessThanOrEqual(help.x);
+  }
+});
+
+for (const [width, height] of [
+  [640, 360],
+  [667, 375],
+  [320, 568],
+] as const) {
+  test(`short ${width}x${height} screen leaves room for settings`, async ({ page }) => {
+    await page.setViewportSize({ width, height });
+    await page.goto('/');
+    await page.setInputFiles('#file', fixture('land-1080p30-aac.mp4'));
+    await page.locator('.style-adjust > summary').click();
+    const style = page.getByLabel('Video style', { exact: true });
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await page.locator('.style-adjust > summary').focus();
+    await page.keyboard.press('Tab');
+    await expect(style).toBeFocused();
+    const menu = (await style.boundingBox())!;
+    const dock = (await page.locator('.dock').boundingBox())!;
+    const stage = (await page.locator('.live-preview-stage').boundingBox())!;
+    expect(menu.y + menu.height).toBeLessThanOrEqual(dock.y);
+    expect(menu.y).toBeGreaterThanOrEqual(0);
+    expect(stage.y + stage.height).toBeLessThanOrEqual(0);
+    await expect(page.locator('.dock-note')).toBeHidden();
+  });
+}
+
+test('the drop hint is hidden on touch screens', { tag: '@mobile' }, async ({ page, isMobile }) => {
+  await page.goto('/');
+  await expect(page.getByText('or drop a video file here')).toBeVisible({ visible: !isMobile });
+});
+
+test('crop handles stay inside a full-frame picture', async ({ page }) => {
+  await page.goto('/');
+  await page.setInputFiles('#file', fixture('land-1080p30-aac.mp4'));
+  await page.getByRole('button', { name: 'Crop and rotate' }).click();
+  await expect(page.locator('.crop-handle')).toHaveCount(8);
+  const outside = await page.locator('.crop-picture').evaluate((picture) => {
+    const frame = picture.getBoundingClientRect();
+    return [...picture.querySelectorAll('.crop-handle')].filter((node) => {
+      const box = node.getBoundingClientRect();
+      return (
+        box.left < frame.left - 0.5 ||
+        box.top < frame.top - 0.5 ||
+        box.right > frame.right + 0.5 ||
+        box.bottom > frame.bottom + 0.5
+      );
+    }).length;
+  });
+  expect(outside).toBe(0);
+});
+
+test('desktop summary states the estimate once and section names are not repeated', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.goto('/');
+  await page.setInputFiles('#file', fixture('land-1080p30-aac.mp4'));
+  const card = page.getByRole('region', { name: 'Export summary' });
+  await expect(card.locator('.export-estimate')).toBeVisible();
+  await expect(card.locator('.meter-track')).toBeVisible();
+  await expect(card.locator('.meter-labels')).toBeHidden();
+  for (const [section, name] of [
+    ['fit', 'Fit to aspect'],
+    ['caption', 'Captions'],
+    ['colour', 'Colour correction'],
+    ['style', 'Style'],
+  ]) {
+    const details = page.locator(`.${section}-adjust`);
+    await details.locator('> summary').click();
+    const repeats = await details
+      .locator('.settings-controls')
+      .evaluate((node) => node.textContent);
+    expect(repeats!.startsWith(name!)).toBe(false);
+  }
+});

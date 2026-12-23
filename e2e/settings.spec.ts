@@ -1,5 +1,15 @@
 import { openSection } from './sections';
 import { expect, test } from '@playwright/test';
+import { readFileSync } from 'node:fs';
+import {
+  ALL_FORMATS,
+  BufferSource,
+  BufferTarget,
+  Conversion,
+  Input,
+  Mp4OutputFormat,
+  Output,
+} from 'mediabunny';
 
 const fixture = new URL('../tests/fixtures/land-1080p30-aac.mp4', import.meta.url).pathname;
 const optimalFixture = new URL('../tests/fixtures/small-h264-lowbitrate.mp4', import.meta.url)
@@ -131,7 +141,7 @@ for (const theater of [false, true]) {
     { tag: '@mobile' },
     async ({ page }, testInfo) => {
       test.skip(theater && ['iphone', 'ipad'].includes(testInfo.project.name));
-      if (theater) await page.getByRole('button', { name: 'Theater mode' }).click();
+      if (theater) await page.getByRole('button', { name: 'Theatre mode' }).click();
       await page.getByRole('button', { name: 'Crop and rotate' }).click();
       await page.getByLabel('Crop aspect ratio').selectOption('square');
       await page
@@ -245,8 +255,10 @@ test('already small video offers trim-only export', async ({ page }) => {
   await expect(card.getByText('This video is already small', { exact: true })).toBeVisible();
   await expect(card).toContainText('trim this video');
   await expect(card.getByRole('button', { name: 'Export', exact: true })).toBeVisible();
-  await expect(card.getByText('Not needed for a trimmed copy')).toBeVisible();
+  const reason = card.getByText('turn on Re-encode anyway');
+  await expect(reason).toBeHidden();
   await card.locator('summary').click();
+  await expect(reason).toBeVisible();
   await expect(card.getByLabel('Resolution', { exact: true })).toBeDisabled();
   await card.getByRole('checkbox', { name: 'Re-encode anyway' }).check();
   await expect(card.getByRole('button', { name: 'Export', exact: true })).toBeVisible();
@@ -377,4 +389,165 @@ test('settings and edit controls explain themselves with native hover tips', asy
       /\S/,
     );
   }
+});
+
+test('Reset to auto on Metadata keeps source tags stripped', async ({ page }) => {
+  const card = page.getByRole('region', { name: 'Export summary' });
+  await card.locator('summary').click();
+  const strip = card.getByLabel('Strip source metadata');
+  const reset = card.getByRole('button', { name: 'Reset to auto: Metadata' });
+  await expect(strip).toBeChecked();
+  await expect(card.locator('.metadata-setting')).toContainText('Auto: Strip source tags');
+  await strip.uncheck();
+  await card.getByLabel('Output title', { exact: true }).fill('Draft');
+  await card.getByLabel('Output title', { exact: true }).blur();
+  await expect(card.locator('.adjust .adjust-state')).not.toHaveText('All automatic');
+  await reset.click();
+  await expect(strip).toBeChecked();
+  await expect(card.getByLabel('Output title', { exact: true })).toHaveValue('');
+  await expect(card.locator('.adjust .adjust-state')).toHaveText('All automatic');
+});
+
+test('an export after a Metadata reset carries no source tags', async ({ page }) => {
+  test.setTimeout(90_000);
+  await page.addInitScript(() => {
+    delete (window as unknown as Record<string, unknown>).showSaveFilePicker;
+    delete (Window.prototype as unknown as Record<string, unknown>).showSaveFilePicker;
+  });
+  // A packet copy of the fixture with tags, so no encoder is needed here.
+  const target = new BufferTarget();
+  const conversion = await Conversion.init({
+    input: new Input({ source: new BufferSource(readFileSync(fixture)), formats: ALL_FORMATS }),
+    output: new Output({ format: new Mp4OutputFormat(), target }),
+    tags: { title: 'Private title', comment: 'Private place', artist: 'Private person' },
+    showWarnings: false,
+  });
+  await conversion.execute();
+  const tagged = Buffer.from(target.buffer!);
+  const tagsOf = (data: Buffer) =>
+    new Input({ source: new BufferSource(data), formats: ALL_FORMATS }).getMetadataTags();
+  expect(await tagsOf(tagged)).toMatchObject({ title: 'Private title', comment: 'Private place' });
+
+  await page.goto('/');
+  await page.setInputFiles('#file', { name: 'tagged.mp4', mimeType: 'video/mp4', buffer: tagged });
+  const card = page.getByRole('region', { name: 'Export summary' });
+  await card.locator('summary').click();
+  await card.getByLabel('Strip source metadata').uncheck();
+  await card.getByRole('button', { name: 'Reset to auto: Metadata' }).click();
+  await card.getByRole('button', { name: /^Export/ }).click();
+  const link = page.getByRole('link', { name: /Download/ });
+  await expect(link).toBeVisible({ timeout: 60_000 });
+  const [download] = await Promise.all([page.waitForEvent('download'), link.click()]);
+  const exported = readFileSync(await download.path());
+  const tags = await tagsOf(exported);
+  expect(tags.title).toBeUndefined();
+  expect(tags.comment).toBeUndefined();
+  expect(tags.artist).toBeUndefined();
+  expect(exported.includes('Private')).toBe(false);
+});
+
+test('Reset to auto is available only for a changed setting', async ({ page }) => {
+  const card = page.getByRole('region', { name: 'Export summary' });
+  await card.locator('summary').click();
+  const names = [
+    'Trim precision',
+    'Format',
+    'Target size',
+    'Video codec',
+    'Resolution',
+    'Frame rate',
+    'Seekability',
+    'Quality',
+    'Metadata',
+    'Audio codec',
+    'Audio bitrate',
+  ];
+  const reset = (name: string) => card.getByRole('button', { name: `Reset to auto: ${name}` });
+  for (const name of names) await expect(reset(name)).toBeDisabled();
+  await card.getByLabel('Resolution', { exact: true }).selectOption('1280');
+  await expect(reset('Resolution')).toBeEnabled();
+  await expect(reset('Format')).toBeDisabled();
+  await reset('Resolution').click();
+  await expect(reset('Resolution')).toBeDisabled();
+  await page.locator('.fit-adjust > summary').click();
+  const fit = page.getByRole('button', { name: 'Reset to auto: Fit to aspect' });
+  await expect(fit).toBeDisabled();
+  await page.getByLabel('Fit aspect').selectOption('1:1');
+  await expect(fit).toBeEnabled();
+  await page.locator('.caption-adjust > summary').click();
+  await expect(page.getByRole('button', { name: 'Clear captions' })).toBeDisabled();
+});
+
+test('the resolution menu shows the fitted output size', async ({ page }) => {
+  await page.locator('.fit-adjust > summary').click();
+  await page.getByLabel('Fit aspect').selectOption('1:1');
+  const resolution = page.getByLabel('Resolution', { exact: true });
+  await expect
+    .poll(() => resolution.evaluate((s: HTMLSelectElement) => s.selectedOptions[0]!.textContent))
+    .toContain('1920x1920');
+});
+
+test('every menu shows an arrow', async ({ page }) => {
+  await page.getByRole('button', { name: 'Crop and rotate' }).click();
+  const missing = await page.evaluate(() =>
+    [...document.querySelectorAll('select')]
+      .filter(
+        (node) =>
+          getComputedStyle(node).backgroundImage === 'none' &&
+          !node.parentElement!.querySelector(':scope.field > svg'),
+      )
+      .map((node) => node.getAttribute('aria-label')),
+  );
+  expect(missing).toEqual([]);
+});
+
+test('Choose another video keeps the project until a file is chosen', async ({ page }) => {
+  // A fresh project has no edits, so the picker opens at once.
+  await page.goto('/');
+  await page.setInputFiles('#file', fixture);
+  const name = page.locator('.file-name');
+  const another = page.getByRole('button', { name: 'Choose another video' });
+  await expect(name).toHaveText('land-1080p30-aac.mp4');
+  await Promise.all([page.waitForEvent('filechooser'), another.click()]);
+  await expect(name).toHaveText('land-1080p30-aac.mp4');
+
+  await page.locator('.style-adjust > summary').click();
+  const style = page.getByLabel('Video style', { exact: true });
+  await style.selectOption('cinematic');
+  let choosers = 0;
+  page.on('filechooser', () => choosers++);
+  await another.click();
+  const confirm = page.getByRole('button', { name: 'Discard edits and choose' });
+  await expect(confirm).toBeFocused();
+  await expect(page.locator('.another')).toContainText('Your edits to this video will be lost');
+  await page.locator('.another').getByRole('button', { name: 'Cancel', exact: true }).click();
+  await expect(another).toBeFocused();
+  await another.click();
+  await page.keyboard.press('Escape');
+  await expect(another).toBeFocused();
+  expect(choosers).toBe(0);
+  await expect(style).toHaveValue('cinematic');
+
+  await another.click();
+  const [chooser] = await Promise.all([page.waitForEvent('filechooser'), confirm.click()]);
+  await expect(style).toHaveValue('cinematic');
+  await chooser.setFiles(optimalFixture);
+  await expect(name).toHaveText('small-h264-lowbitrate.mp4');
+  await expect(style).toHaveValue('none');
+});
+
+test('leaving the page is guarded only while there are edits', async ({ page }) => {
+  const guarded = () =>
+    page.evaluate(() => !window.dispatchEvent(new Event('beforeunload', { cancelable: true })));
+  await page.goto('/');
+  expect(await guarded()).toBe(false);
+  await page.setInputFiles('#file', fixture);
+  await expect(page.locator('.file-name')).toBeVisible();
+  expect(await guarded()).toBe(false);
+  await page.locator('.style-adjust > summary').click();
+  await page.getByLabel('Video style', { exact: true }).selectOption('cinematic');
+  expect(await guarded()).toBe(true);
+  await page.getByRole('button', { name: 'Reset all', exact: true }).click();
+  await page.getByRole('button', { name: 'Confirm reset', exact: true }).click();
+  expect(await guarded()).toBe(false);
 });

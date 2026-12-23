@@ -88,12 +88,12 @@ export function mountCropEditor(
     rotateSelect.append(option);
   }
   rotateLabel.append(rotateSelect);
-  const mirrorLabel = el('label', 'setting-label crop-editor-mirror');
+  const mirrorLabel = el('label', 'switch-row crop-editor-mirror', 'Mirror');
   const mirrorInput = el('input') as HTMLInputElement;
   mirrorLabel.title = 'Flip the rotated frame horizontally before cropping';
   mirrorInput.type = 'checkbox';
   mirrorInput.setAttribute('aria-label', 'Editor mirror');
-  mirrorLabel.append(mirrorInput, document.createTextNode('Mirror'));
+  mirrorLabel.append(mirrorInput);
   const reset = el('button', 'btn editor-reset', 'Reset');
   reset.type = 'button';
   reset.title = 'Remove the crop and restore the original rotation and mirroring';

@@ -64,7 +64,7 @@ for (const theater of [true, false]) {
     await page.goto('/');
     await page.setInputFiles('#file', landscapeFixture);
     await expect(page.getByRole('region', { name: 'Export summary' })).toBeVisible();
-    if (theater) await page.getByRole('button', { name: 'Theater mode' }).click();
+    if (theater) await page.getByRole('button', { name: 'Theatre mode' }).click();
     await expectPreviewFits(page, 1920 / 1080, false);
     const sourceHeight = await page
       .locator('.preview-video')
@@ -98,7 +98,7 @@ test('desktop theater mode widens the preview and persists', async ({ page }, te
   await page.goto('/');
   await page.setInputFiles('#file', fixture);
 
-  const toggle = page.getByRole('button', { name: 'Theater mode' });
+  const toggle = page.getByRole('button', { name: 'Theatre mode' });
   const canvas = page.locator('.prepare-regions .canvas');
   const inspector = page.locator('.prepare-regions .inspector');
   await expect(toggle).toBeVisible();
@@ -140,7 +140,13 @@ test('desktop theater mode widens the preview and persists', async ({ page }, te
   expect((await canvas.boundingBox())!.width).toBeCloseTo(initialWidth, 0);
   expect((await header.boundingBox())!.x).toBeCloseTo(initialHeader.x, 0);
   await toggle.click();
-  await page.getByRole('button', { name: 'Choose another video' }).click();
+  // A file that cannot be opened leaves Prepare for the drop screen.
+  await page.setInputFiles('#file', {
+    name: 'notes.mp4',
+    mimeType: 'video/mp4',
+    buffer: Buffer.from('not a video'),
+  });
+  await expect(page.getByRole('button', { name: 'Choose video' })).toBeVisible();
   await expect(page.locator('body')).not.toHaveClass(/is-theater/);
   expect((await header.boundingBox())!.x).toBeCloseTo(initialHeader.x, 0);
 });
@@ -152,9 +158,9 @@ test('theater mode remains available at tablet landscape widths on desktop', asy
   await page.setViewportSize({ width: 1194, height: 834 });
   await page.goto('/');
   await page.setInputFiles('#file', fixture);
-  await expect(page.getByRole('button', { name: 'Theater mode' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Theatre mode' })).toBeVisible();
   await page.setViewportSize({ width: 1366, height: 1024 });
-  await expect(page.getByRole('button', { name: 'Theater mode' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Theatre mode' })).toBeVisible();
 });
 
 test(
@@ -166,7 +172,7 @@ test(
     await page.addInitScript(() => localStorage.setItem('videoadjust-theater', 'true'));
     await page.goto('/');
     await page.setInputFiles('#file', fixture);
-    const toggle = page.getByRole('button', { name: 'Theater mode', includeHidden: true });
+    const toggle = page.getByRole('button', { name: 'Theatre mode', includeHidden: true });
     await expect(toggle).toBeHidden();
     await expect(page.locator('body')).not.toHaveClass(/is-theater/);
     expect(await page.evaluate(() => localStorage.getItem('videoadjust-theater'))).toBe('false');
@@ -185,7 +191,7 @@ test(
     await page.goto('/');
     await page.setInputFiles('#file', fixture);
     await expect(
-      page.getByRole('button', { name: 'Theater mode', includeHidden: true }),
+      page.getByRole('button', { name: 'Theatre mode', includeHidden: true }),
     ).toBeHidden();
     // Phones lay out .canvas with display: contents so the preview can stick past it,
     // so measure its last section instead of the canvas box.
@@ -215,10 +221,11 @@ test('result comparison offers theater mode on desktop and leaves it on Start ov
   await expect(page.getByRole('link', { name: /Download/ })).toBeVisible({ timeout: 60_000 });
   const stage = page.locator('.compare-stage');
   const before = (await stage.boundingBox())!.width;
-  const toggle = page.getByRole('button', { name: 'Theater mode' });
+  const toggle = page.getByRole('button', { name: 'Theatre mode' });
   await toggle.click();
   await expect(toggle).toHaveAttribute('aria-pressed', 'true');
   await expect.poll(async () => (await stage.boundingBox())!.width).toBeGreaterThan(before);
   await page.getByRole('button', { name: 'Start over' }).click();
+  await page.getByRole('button', { name: 'Discard and start over' }).click();
   await expect(page.locator('body')).not.toHaveClass(/is-theater/);
 });

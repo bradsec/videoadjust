@@ -42,7 +42,7 @@ export function mountCaptionPanel(
   reset.setAttribute('aria-label', 'Clear captions');
   reset.prepend(icon('i-reset'));
   const head = el('div', 'setting-head');
-  head.append(el('strong', undefined, 'Captions'), el('span', 'setting-auto', 'Auto: Off'), reset);
+  head.append(el('span', 'setting-auto', 'Auto: Off'), reset);
   const setting = el('div', 'setting');
   setting.title = 'Burn timed captions into Shrink and GIF exports';
   const help = el(
@@ -196,6 +196,8 @@ export function mountCaptionPanel(
       background.node.value = current.background;
       add.disabled = current.cues.length >= MAX_CAPTIONS;
       const count = current.cues.length;
+      const changed = JSON.stringify(current) !== JSON.stringify(DEFAULT_CAPTIONS);
+      reset.setAttribute('aria-disabled', String(!changed));
       state.textContent = count ? `${count} caption${count === 1 ? '' : 's'}` : 'Off';
       state.classList.toggle('is-changed', count > 0);
       const key = JSON.stringify(current.cues);

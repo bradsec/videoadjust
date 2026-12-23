@@ -13,11 +13,7 @@ export function mountFitPanel(onChange: (fit: FitSettings) => void) {
   reset.setAttribute('aria-label', 'Reset to auto: Fit to aspect');
   reset.prepend(icon('i-reset'));
   const head = el('div', 'setting-head');
-  head.append(
-    el('strong', undefined, 'Fit to aspect'),
-    el('span', 'setting-auto', 'Auto: Off'),
-    reset,
-  );
+  head.append(el('span', 'setting-auto', 'Auto: Off'), reset);
   const setting = el('div', 'setting');
   setting.title = 'Add blurred or solid bands around the cropped frame to match an output aspect';
   setting.append(head);
@@ -71,6 +67,7 @@ export function mountFitPanel(onChange: (fit: FitSettings) => void) {
       backgroundLabel.hidden = current.aspect === 'off';
       colorLabel.hidden = current.aspect === 'off' || current.background !== 'color';
       details.hidden = !visible;
+      reset.setAttribute('aria-disabled', String(!changed));
       state.textContent = changed ? '1 change' : 'Unchanged';
       state.classList.toggle('is-changed', changed);
     },

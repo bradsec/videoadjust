@@ -62,7 +62,12 @@ export function mountCutControls(
   fadeLabel.title = 'Total length of each fade: half out before the cut, half in after it';
   fadeLabel.append(fadeLength);
   const transitionRow = el('div', 'cut-transition');
-  transitionRow.append(transitionLabel, fadeLabel);
+  const fadeHelp = el(
+    'p',
+    'setting-help',
+    'Fade duration is the total: half before each cut, half after it.',
+  );
+  transitionRow.append(transitionLabel, fadeLabel, fadeHelp);
   transition.addEventListener('change', () =>
     onSettings?.({ cuts, fade: transition.value === 'fade' ? Number(fadeLength.value) || 0.5 : 0 }),
   );
@@ -170,7 +175,7 @@ export function mountCutControls(
     transitionRow.hidden = !visibleCuts.length;
     transition.value = fade > 0 ? 'fade' : 'none';
     fadeLength.value = String(fade > 0 ? fade : 0.5);
-    fadeLabel.hidden = fade <= 0;
+    fadeLabel.hidden = fadeHelp.hidden = fade <= 0;
   }
   render();
   return {

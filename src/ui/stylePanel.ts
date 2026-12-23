@@ -38,7 +38,7 @@ export function mountStylePanel(
     onChange({ ...value, correction: normalizeStyle().correction });
     corrections.get('exposure')?.input.focus();
   });
-  correctionHead.append(el('strong', undefined, 'Colour correction'), reset);
+  correctionHead.append(reset);
   correction.append(correctionHead);
   const corrections = new Map<
     keyof ColorCorrection,
@@ -77,7 +77,7 @@ export function mountStylePanel(
     option.value = style.id;
     preset.append(option);
   }
-  const presetLabel = el('label', 'setting-label', 'Style');
+  const presetLabel = el('label', 'setting-label');
   presetLabel.append(preset);
   const intensity = el('input', 'setting-range');
   intensity.type = 'range';
@@ -131,7 +131,7 @@ export function mountStylePanel(
         ? `${corrected} ${corrected === 1 ? 'change' : 'changes'}`
         : 'Neutral';
       colourState.classList.toggle('is-changed', corrected > 0);
-      reset.hidden = !hasColorCorrection(value);
+      reset.hidden = correctionHead.hidden = !hasColorCorrection(value);
       reset.disabled = !!unavailable;
       for (const [key, { input, output }] of corrections) {
         input.value = String(value.correction[key]);
