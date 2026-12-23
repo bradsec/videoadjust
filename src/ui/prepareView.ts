@@ -231,11 +231,7 @@ export function renderPrepare(
     previewHost.remove();
   };
   video.addEventListener('error', showPreviewUnplayable);
-  const another = mountChooseAnother(
-    () => allSettingsChangeCount(current) > 0,
-    (file) => dispatch({ type: 'pick', file }),
-  );
-  head.append(another.node);
+  const another = mountChooseAnother(head, () => current, dispatch);
   // File, then preview, then the two kinds of edit, each under its own heading like Trim.
   const {
     section: editSection,
