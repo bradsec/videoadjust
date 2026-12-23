@@ -28,7 +28,7 @@ The app checks browser capabilities at runtime and explains unavailable options.
 
 ## Run locally
 
-Requires Node 22 and pnpm 10 or later.
+Requires Node 22 or later and pnpm 10 or later.
 
 ```sh
 pnpm install

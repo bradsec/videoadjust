@@ -69,7 +69,7 @@ e2e/                Playwright browser and device tests
 
 ## Develop
 
-Requires Node 22 and pnpm 10 or later. CI uses pnpm 12.
+Requires Node 22 or later and pnpm 10 or later. CI uses pnpm 12.
 
 Release history: [CHANGELOG.md](../CHANGELOG.md).
 

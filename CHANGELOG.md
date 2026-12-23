@@ -2,6 +2,45 @@
 
 Newest releases appear first. Version numbers match `package.json`.
 
+## [0.30.0] - 2026-12-24
+
+### Added
+
+- Before cut pauses the preview up to a second before a cut, so you can play through the join.
+- Go to start pauses the preview at the start of a caption.
+- Save source captions downloads your captions as an SRT file timed to the source video, so you can import them again later.
+- Back to editing on every result returns to the same tool with its settings.
+
+### Changed
+
+- Choose another video keeps the current project until you pick a file, and asks first if there are edits. Start over asks first when the new file has not been downloaded, and the browser warns before closing with unsaved work.
+- Extract audio always takes only the primary audio track. M4A files used to include every track.
+- Add cut inside an existing cut extends it, and the app says when there is no room or the 20-cut limit is reached.
+- Every menu shows an arrow, reset buttons are available only when there is something to reset, and labels use Australian spelling.
+- Mediabunny and its AAC, MP3 and AC-3 extension packages are upgraded from 1.66.0 to 1.66.8. The local patch for WebKit AAC audio is gone, because Mediabunny now includes the fix.
+- Fonts, build tools and test tools are updated, which clears all known security advisories in the development tools.
+
+### Fixed
+
+- A failed export with cuts, mixed audio or added audio no longer erases the existing file you chose to replace.
+- Reset to auto on Metadata keeps source tags such as location and device stripped. Before, it turned them back on for the export.
+- Cuts remove exactly the chosen frames when the export keeps the source frame rate, including 29.97 fps and MKV files, and variable frame rate videos show the right picture after a cut.
+- GIFs no longer show a removed frame where two kept parts join.
+- GIF export and frame saving work when a video starts later than its audio.
+- MP3 and WAV extraction work on files with several audio tracks.
+- Saving a frame while the preview copy is still being prepared uses the full-resolution original.
+- Make it smaller always lowers the estimated size. It could raise the bitrate or leave it unchanged.
+- Raising a target size or turning it off brings back the resolution, quality and audio bitrate you chose, and the target counts every audio track in the export.
+- Switching the format from WebM back to MP4 returns the audio to AAC, which more players support.
+- Videos with an odd width or height above 1920 pixels can be exported at full size.
+- The result comparison, audio result waveform and added-audio waveform follow cuts, and the preview plays the cut fade when no other audio setting is changed.
+- An edit that would leave no footage is refused with a reason, instead of bringing removed footage back.
+- Editing a trim, cut or caption time keeps keyboard focus, no longer swallows the next click, and does not round a time you did not change. An invalid caption time shows why.
+- A captions file still loading when you change video, clear captions or reset is no longer applied, and an image overlay turned off while it loads stays off.
+- SRT files with spaces on blank lines import correctly, and position codes such as `{\an8}` no longer appear in captions.
+- The Resolution menu shows the right size after changing Fit to aspect.
+- Narrow and short screens no longer hide header text or settings, and the GIF summary fits its panel.
+
 ## [0.29.3] - 2026-11-14
 
 ### Changed
