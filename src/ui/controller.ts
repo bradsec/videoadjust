@@ -7,16 +7,11 @@ import { boundCuts } from '../core/cuts';
 import { normalizeAudioProcessing } from '../core/audioProcess';
 import { normalizeAudioMix, type AddedAudio, type AudioMix } from '../core/audioMix';
 import { readAddedAudio } from '../core/addedAudio';
+import { resolveRequest } from './controllerRequest';
 import { createExportFlow, PARTIAL_FILE } from './controllerExport';
 import { createSourceLoader } from './controllerSource';
 import { createOverlayLoader } from './controllerOverlay';
-import {
-  audioMixSource,
-  inputOf,
-  preserveQuality,
-  smallerFor,
-  validateSettings,
-} from './controllerSettings';
+import { audioMixSource, inputOf, smallerFor, validateSettings } from './controllerSettings';
 import type { AppAction, AppDeps, AppState, Loaded, Notice } from './controllerTypes';
 
 export { LARGE_FILE_BYTES } from './controllerTypes';
@@ -111,7 +106,8 @@ export function createController(
       gifSettings,
       overlayAssets: from.overlayAssets,
       addedAudio: from.addedAudio,
-      previewProxyUrl: from.previewProxyUrl,
+      // A preview copy can finish while an export that started without it awaits the save picker.
+      previewProxyUrl: state.kind === 'drop' ? undefined : state.previewProxyUrl,
       ...(from.addingAudio ? { addingAudio: true } : {}),
       notice,
     });
@@ -318,7 +314,7 @@ export function createController(
         if (state.kind === 'prepare') {
           supersedePending();
           const settings = validateSettings(
-            preserveQuality(
+            resolveRequest(
               state.settings,
               {
                 ...action.value,
@@ -335,6 +331,7 @@ export function createController(
                     !state.settings.targetSizeMB &&
                     !state.auto.alreadyOptimal),
               },
+              state.caps,
               state.source,
             ),
             state.auto,

@@ -76,8 +76,7 @@ export function smallerSettings(
   const sv = source.video;
   if (v && sv) {
     const edge = Math.max(v.width, v.height);
-    const next = auto.sizeSteps.find((step) => step < edge);
-    if (next !== undefined) {
+    for (const next of auto.sizeSteps.filter((step) => step < edge)) {
       const { width, height } = outputSize(
         sv,
         settings.transform?.rotate ?? 0,
@@ -86,18 +85,21 @@ export function smallerSettings(
         settings.transform?.rect,
         settings.fit,
       );
+      const smaller = { ...v, width, height };
       const bitrate = Math.round(
-        Math.min(targetVideoBitrate(v.codec, width, height, v.fps), sv.bitrate ?? Infinity),
+        Math.max(
+          (v.bitrate * width * height) / (v.width * v.height),
+          videoBaseline(smaller, source) * (MIN_QUALITY_PERCENT / 100),
+        ),
       );
+      // The lowest quality of a low-bitrate source can need the same bitrate at the next size.
+      if (bitrate >= v.bitrate) continue;
       return {
-        settings: { ...settings, passthrough: false, video: { ...v, width, height, bitrate } },
+        settings: { ...settings, passthrough: false, video: { ...smaller, bitrate } },
         note: `The size is now ${width}x${height}. Export again to try it.`,
       };
     }
-    const baseline = Math.min(
-      targetVideoBitrate(v.codec, v.width, v.height, v.fps),
-      sv.bitrate ?? Infinity,
-    );
+    const baseline = videoBaseline(v, source);
     const percent = Math.round((v.bitrate / baseline) * 100);
     const lower = Math.max(MIN_QUALITY_PERCENT, percent - QUALITY_STEP_PERCENT);
     if (lower >= percent) return null;
@@ -187,7 +189,6 @@ export function preserveQuality(
   requested: Settings,
   source: SourceInfo,
 ): Settings {
-  if (requested.targetSizeMB) return requested;
   if (
     source.video &&
     requested.video &&
@@ -234,6 +235,8 @@ export function validateSettings(
   caps: Capabilities,
   source: SourceInfo,
 ): Settings {
+  // Derive target reductions from the chosen values each time, so they never build up.
+  value = { ...value, ...value.targetBase };
   const fallback = auto.settings;
   const trim = clampTrim(value.trim, source.durationSec, 'end');
   const cuts = boundCuts(value.cuts, source.durationSec);
@@ -269,9 +272,12 @@ export function validateSettings(
     const sourceEdge = Math.max(frame.width, frame.height);
     const allowedEdges = [sourceEdge, ...auto.sizeSteps.filter((step) => step <= sourceEdge)];
     const requestedEdge = Math.max(requested.width, requested.height);
-    const edge = allowedEdges.includes(requestedEdge)
-      ? requestedEdge
-      : Math.max(fallback.video.width, fallback.video.height);
+    // Output sides are even, so an odd source edge is requested as its rounded output edge.
+    const edge =
+      allowedEdges.find((allowed) => {
+        const size = outputSize(source.video!, rotate, crop, allowed, rect, fit);
+        return requestedEdge === allowed || requestedEdge === Math.max(size.width, size.height);
+      }) ?? Math.max(fallback.video.width, fallback.video.height);
     const { width, height } = outputSize(source.video, rotate, crop, edge, rect, fit);
     const fps =
       Number.isFinite(requested.fps) && requested.fps > 0
@@ -329,6 +335,7 @@ export function validateSettings(
   }
   const targetSizeMB = validTargetSize(value.targetSizeMB);
   const canCopyTarget =
+    value.targetRetryScale === undefined &&
     !!video &&
     !!source.video &&
     video.codec === source.video.codec &&
@@ -339,8 +346,10 @@ export function validateSettings(
     (!audio ||
       hasAudioProcessing(value.audioProcessing) ||
       (audio.codec === source.audio?.codec && audio.copy));
+  const chosen: Settings['targetBase'] = { video, audio, passthrough: value.passthrough };
   return applyTargetSize(
     {
+      ...(targetSizeMB && video ? { targetBase: chosen } : {}),
       overlays,
       style,
       fit,

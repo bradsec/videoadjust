@@ -289,6 +289,24 @@ test('target size controls quality and validates custom decimal MB', async ({ pa
   await expect(card.getByLabel('Quality', { exact: true })).toBeEnabled();
 });
 
+test('turning Target size off after rotating restores the chosen resolution', async ({ page }) => {
+  const card = page.getByRole('region', { name: 'Export summary' });
+  await card.locator('summary').click();
+  const target = card.getByLabel('Target size', { exact: true });
+  const resolution = card.getByLabel('Resolution', { exact: true });
+  await expect(resolution).toHaveValue('1920');
+  await target.selectOption('custom');
+  await card.getByLabel('Custom target (MB)').fill('0.3');
+  await card.getByLabel('Custom target (MB)').blur();
+  await expect(resolution).toHaveValue('854');
+  await page.getByRole('button', { name: 'Crop and rotate' }).click();
+  await page.getByLabel('Editor rotation').selectOption('90');
+  await expect(resolution).toHaveValue('854');
+  await target.selectOption('off');
+  await expect(resolution).toHaveValue('1920');
+  await expect(card.locator('.quality-value')).toHaveText('Quality: 100% of auto');
+});
+
 test('target size stays available for a trimmed copy', async ({ page }) => {
   await page.getByRole('button', { name: 'Choose another video' }).click();
   await page.setInputFiles('#file', optimalFixture);

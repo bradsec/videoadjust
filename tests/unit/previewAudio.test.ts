@@ -139,6 +139,50 @@ describe('preview graph', () => {
   });
 });
 
+describe('cut fade routing', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  const trim = { start: 0, end: 3 };
+  const cuts = [{ start: 1, end: 2 }];
+  it.each([
+    ['routes the original audio for a cut fade alone', { cuts, cutFade: 0.5 }, 1],
+    ['leaves a hard cut on the native path', { cuts }, 0],
+    ['leaves a fade without cuts on the native path', { cuts: [], cutFade: 0.5 }, 0],
+  ])('%s', (_name, settings, routes) => {
+    const gains: number[] = [];
+    const node = () => ({
+      gain: { setTargetAtTime: (value: number) => gains.push(value) },
+      connect: (next: unknown) => next,
+    });
+    const createMediaElementSource = vi.fn(node);
+    vi.stubGlobal(
+      'AudioContext',
+      class {
+        currentTime = 0;
+        destination = {};
+        createGain = node;
+        createWaveShaper = node;
+        createMediaElementSource = createMediaElementSource;
+        resume = () => Promise.resolve();
+        close = () => Promise.resolve();
+      },
+    );
+    vi.stubGlobal('cancelAnimationFrame', () => {});
+    const video = Object.assign(new EventTarget(), {
+      currentTime: 0.875,
+      paused: false,
+      volume: 1,
+      muted: false,
+    });
+    const preview = mountPreviewAudio(video as HTMLVideoElement, {} as Input);
+    preview.update({ trim, channels: 2, ...settings }, false);
+    expect(createMediaElementSource).toHaveBeenCalledTimes(routes);
+    // Half of the 0.5 s fade ends at the 1 s join, so 0.875 s is at half level.
+    if (routes) expect(gains[0]).toBeCloseTo(0.5, 6);
+    preview.destroy();
+  });
+});
+
 describe('preview sample ceiling', () => {
   it('keeps quiet samples linear and clamps both signs at -1 dBFS', () => {
     const curve = previewCeilingCurve();

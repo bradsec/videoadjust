@@ -34,6 +34,15 @@ export type PreviewAudioTarget = {
   channels: number;
 } | null;
 
+/** Neutral original-only audio without a cut fade plays natively, outside Web Audio. */
+function needsRoute(target: NonNullable<PreviewAudioTarget>): boolean {
+  return (
+    hasAudioProcessing(target.processing) ||
+    hasAudioMix(target.mix) ||
+    (normalizeCutFade(target.cutFade) > 0 && normalizeCuts(target.cuts, target.trim).length > 0)
+  );
+}
+
 /** Linear gain the preview applies at source time `time`, matching export processing. */
 /** Original-audio level for the cut fade at a source time; silent inside a fading cut. */
 export function previewCutLevel(target: NonNullable<PreviewAudioTarget>, time: number): number {
@@ -264,7 +273,7 @@ export function mountPreviewAudio(
   }
 
   function connect(): void {
-    if (!context && target && (hasAudioProcessing(target.processing) || hasAudioMix(target.mix))) {
+    if (!context && target && needsRoute(target)) {
       try {
         context = new AudioContext();
         originalGain = context.createGain();

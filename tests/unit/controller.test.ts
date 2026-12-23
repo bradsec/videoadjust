@@ -6,11 +6,14 @@ import { normalizeStyle } from '../../src/core/style';
 import type { AddedAudio } from '../../src/core/audioMix';
 import { audioExtractJob, ConversionInvalidError } from '../../src/core/convert';
 import { autoSettings, targetVideoBitrate } from '../../src/core/autoSettings';
+import { estimateBytes } from '../../src/core/estimate';
 import type { Capabilities, Settings, SourceInfo } from '../../src/core/types';
 import {
   createController,
   allSettingsChangeCount,
   LARGE_FILE_BYTES,
+  smallerSettings,
+  validateSettings,
   type AppDeps,
   type AppState,
 } from '../../src/ui/controller';
@@ -731,6 +734,35 @@ describe('export flow', () => {
     expect(after.notice).toBeUndefined();
     expect(t.startConversion).not.toHaveBeenCalled();
   });
+
+  it.each([
+    ['cancelled', 'prepare'],
+    ['accepted', 'working'],
+  ] as const)(
+    'keeps a preview copy that finished while the save picker was open, then %s',
+    async (outcome, kind) => {
+      const revoke = vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {});
+      let settle!: () => void;
+      const openSink = vi.fn(
+        () =>
+          new Promise((resolve, reject) => {
+            settle = () =>
+              outcome === 'accepted'
+                ? resolve({ target: {}, finish: vi.fn(), abort: vi.fn() })
+                : reject(new DOMException('The user aborted a request.', 'AbortError'));
+          }),
+      ) as unknown as AppDeps['openSink'];
+      const t = exportSetup({ fileStreamSave: true, openSink });
+      t.ctl.dispatch({ type: 'export' });
+      await flush();
+      t.ctl.dispatch({ type: 'previewProxyReady', url: 'blob:preview' });
+      settle();
+      await flush();
+      expect(t.ctl.getState()).toMatchObject({ kind, previewProxyUrl: 'blob:preview' });
+      expect(revoke).not.toHaveBeenCalled();
+      revoke.mockRestore();
+    },
+  );
 
   it('warns before a large in-memory export and continues on confirm', async () => {
     const big = source({ durationSec: 4000 });
@@ -1706,4 +1738,127 @@ it('counts settings on hidden tabs and disabled effect settings', () => {
       allSettingsChangeCount({ ...initial, settings: { ...initial.settings, ...patch } }),
     ).toBeGreaterThan(0);
   }
+});
+
+describe('settings requests', () => {
+  const wide: Capabilities = { ...caps, video: { avc: true, hevc: false, av1: false, vp9: true } };
+  const clip = (video: Partial<NonNullable<SourceInfo['video']>> = {}): SourceInfo => ({
+    ...info('clip.mp4'),
+    sizeBytes: 50e6,
+    durationSec: 60,
+    video: { ...info('clip.mp4').video!, bitrate: 12e6, ...video },
+    audio: { codec: 'aac', decodable: true, channels: 2, sampleRate: 48000, bitrate: 192e3 },
+  });
+  function open(source = clip()) {
+    const { ctl } = setup();
+    ctl.dispatch({
+      type: 'loaded',
+      file: fakeFile(source.name),
+      source,
+      input: fakeInput(),
+      auto: autoSettings(source, wide),
+      caps: wide,
+    });
+    const settings = () => {
+      const state = ctl.getState();
+      if (state.kind !== 'prepare') throw new Error('Expected prepare');
+      return state.settings;
+    };
+    const set = (patch: Partial<Settings>) =>
+      ctl.dispatch({ type: 'setSettings', value: { ...settings(), ...patch } });
+    return { ctl, settings, set };
+  }
+
+  it('gives a raised target the same settings as choosing it directly', () => {
+    const direct = open();
+    direct.set({ targetSizeMB: 100 });
+    const viaSmall = open();
+    viaSmall.set({ targetSizeMB: 4 });
+    expect(viaSmall.settings().video!.width).toBe(854);
+    viaSmall.set({ targetSizeMB: 100 });
+    expect(viaSmall.settings()).toEqual(direct.settings());
+  });
+
+  it('recovers resolution when a shorter trim leaves room in the target', () => {
+    const t = open();
+    t.set({ targetSizeMB: 4 });
+    t.ctl.dispatch({ type: 'setTrim', value: { start: 0, end: 5 } });
+    expect(t.settings().video).toMatchObject({ width: 1920, height: 1080 });
+    expect(t.settings().audio!.bitrate).toBe(128_000);
+  });
+
+  it('restores the settings from before the target when it is turned off', () => {
+    const t = open();
+    t.set({ video: { ...t.settings().video!, bitrate: 3e6 } });
+    const before = t.settings();
+    t.set({ targetSizeMB: 4 });
+    t.set({ targetSizeMB: 8 });
+    t.set({ targetSizeMB: null });
+    expect(t.settings().video).toEqual(before.video);
+    expect(t.settings().audio).toEqual(before.audio);
+  });
+
+  it('returns an already small video to its trimmed copy when the target is turned off', () => {
+    const t = open(clip({ bitrate: 2e6 }));
+    expect(t.settings().passthrough).toBe(true);
+    t.set({ targetSizeMB: 4 });
+    expect(t.settings().passthrough).toBe(false);
+    t.set({ targetSizeMB: null });
+    expect(t.settings().passthrough).toBe(true);
+  });
+
+  it('keeps choices made while a target was set when it is turned off', () => {
+    const t = open(clip({ bitrate: 2e6 }));
+    t.set({ targetSizeMB: 4 });
+    t.set({ video: { ...t.settings().video!, width: 1280, height: 720, fps: 15 } });
+    t.set({ audio: { ...t.settings().audio!, bitrate: 160_000 } });
+    t.set({ targetSizeMB: null });
+    expect(t.settings()).toMatchObject({
+      passthrough: false,
+      video: { width: 1280, height: 720, fps: 15 },
+      audio: { bitrate: 160_000 },
+    });
+  });
+
+  it('returns to AAC audio after switching MP4 to WebM and back', () => {
+    const t = open();
+    t.set({ container: 'webm' });
+    expect(t.settings().audio!.codec).toBe('opus');
+    t.set({ container: 'mp4' });
+    expect(t.settings()).toMatchObject({
+      container: 'mp4',
+      video: { codec: 'avc' },
+      audio: { codec: 'aac' },
+    });
+    t.set({ audio: { ...t.settings().audio!, codec: 'opus' } });
+    t.set({ metadata: { title: 'Kept', strip: true } });
+    expect(t.settings().audio!.codec).toBe('opus');
+  });
+
+  it('exports a source with an odd long edge at full size', () => {
+    const t = open(clip({ displayWidth: 2561, displayHeight: 1440 }));
+    t.set({ video: { ...t.settings().video!, width: 2560, height: 1440 } });
+    expect(t.settings().video).toMatchObject({ width: 2560, height: 1440 });
+  });
+
+  it.each([
+    ['a lowered quality', 12e6, 0.3],
+    ['a low-bitrate source', 1.2e6, 1],
+    ['a low-bitrate source at the lowest quality', 1.2e6, 0.25],
+  ])('Make it smaller lowers the estimate for %s', (_name, bitrate, quality) => {
+    const source = clip({ bitrate });
+    const auto = autoSettings(source, wide);
+    const video = auto.settings.video!;
+    const current = {
+      ...auto.settings,
+      video: { ...video, bitrate: Math.round(video.bitrate * quality) },
+    };
+    const next = validateSettings(
+      smallerSettings(current, auto, source)!.settings,
+      auto,
+      wide,
+      source,
+    );
+    expect(estimateBytes(next).mid).toBeLessThan(estimateBytes(current).mid);
+  });
 });

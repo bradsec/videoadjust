@@ -112,6 +112,24 @@ async function describe(file: File, input: Input): Promise<SourceInfo> {
       })()
     : null;
 
+  const otherTracks = audioTrack
+    ? (await input.getAudioTracks()).filter((track) => track !== audioTrack)
+    : [];
+  const otherAudio = await Promise.all(
+    otherTracks.map(async (track) => {
+      const [codec, decodable, stats] = await Promise.all([
+        track.getCodec(),
+        canDecodeAudioTrack(track),
+        track.computePacketStats(),
+      ]);
+      return {
+        codec,
+        decodable,
+        bitrate: stats.averageBitrate > 0 ? stats.averageBitrate : null,
+      };
+    }),
+  );
+
   if (video && !video.decodable) {
     throw new UnsupportedSourceError(
       video.codec,
@@ -133,5 +151,13 @@ async function describe(file: File, input: Input): Promise<SourceInfo> {
     input.getMimeType(),
     input.computeDuration(),
   ]);
-  return { name: file.name, sizeBytes: file.size, durationSec, containerMime, video, audio };
+  return {
+    name: file.name,
+    sizeBytes: file.size,
+    durationSec,
+    containerMime,
+    video,
+    audio,
+    ...(otherAudio.length ? { otherAudio } : {}),
+  };
 }
