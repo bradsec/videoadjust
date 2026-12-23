@@ -28,7 +28,7 @@ The app checks browser capabilities at runtime and explains unavailable options.
 
 ## Run locally
 
-Requires Node 22 and pnpm 10.
+Requires Node 22 and pnpm 10 or later.
 
 ```sh
 pnpm install
@@ -47,7 +47,7 @@ If videoadjust is useful to you, please consider starring the repository to help
 
 Built with:
 
-- [mediabunny](https://github.com/Vanilagy/mediabunny) (MPL-2.0, modified)
+- [mediabunny](https://github.com/Vanilagy/mediabunny) (MPL-2.0)
 - [@mediabunny/aac-encoder](https://github.com/Vanilagy/mediabunny/tree/main/packages/aac-encoder) and [@mediabunny/ac3](https://github.com/Vanilagy/mediabunny/tree/main/packages/ac3) (MPL-2.0, with LGPL-2.1-or-later FFmpeg WASM)
 - [@mediabunny/mp3-encoder](https://github.com/Vanilagy/mediabunny/tree/main/packages/mp3-encoder) (MPL-2.0, with LGPL-2.0-or-later LAME WASM)
 - [gifenc](https://github.com/mattdesl/gifenc) (MIT)

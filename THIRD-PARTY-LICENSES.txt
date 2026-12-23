@@ -5,47 +5,46 @@ This file ships with the site at ./THIRD-PARTY-LICENSES.txt.
 scripts/check-licenses.mjs fails the build if a production package is missing here.
 
 ## @fontsource/inter
-Version: 5.3.0
+Version: 5.3.2
 Licence: OFL-1.1 (unmodified; full text below)
 Source: https://github.com/fontsource/fontsource
 Copyright 2016 The Inter Project Authors (https://github.com/rsms/inter) Inter-Italic[opsz,wght].ttf: Copyright 2016 The Inter Project Authors (https://github.com/rsms/inter)
 
 ## @fontsource/anton
-Version: 5.3.0
+Version: 5.3.1
 Licence: OFL-1.1 (unmodified; full text below)
 Source: https://github.com/fontsource/fontsource
 Copyright 2020 The Anton Project Authors (https://github.com/googlefonts/AntonFont.git)
 
 ## @fontsource/merriweather
-Version: 5.3.0
+Version: 5.3.1
 Licence: OFL-1.1 (unmodified; full text below)
 Source: https://github.com/fontsource/fontsource
 Copyright 2024 The Merriweather Project Authors (https://github.com/EbenSorkin/Merriweather4) with Reserved Font Name "Merriweather". Merriweather-Italic[opsz,wdth,wght].ttf: Copyright 2024 The Merriweather Project Authors (https://github.com/EbenSorkin/Merriweather4) with Reserved Font Name "Merriweather".
 
 ## @fontsource/jetbrains-mono
-Version: 5.3.0
+Version: 5.3.1
 Licence: OFL-1.1 (unmodified; full text below)
 Source: https://github.com/fontsource/fontsource
 Copyright 2020 The JetBrains Mono Project Authors (https://github.com/JetBrains/JetBrainsMono) JetBrainsMono-Italic[wght].ttf: Copyright 2020 The JetBrains Mono Project Authors (https://github.com/JetBrains/JetBrainsMono)
 
 ## @fontsource/caveat
-Version: 5.3.0
+Version: 5.3.1
 Licence: OFL-1.1 (unmodified; full text below)
 Source: https://github.com/fontsource/fontsource
 Copyright 2014 The Caveat Project Authors (https://github.com/googlefonts/caveat)
 
 ## mediabunny
-Version: 1.66.0
-Licence: MPL-2.0 (modified: patches/mediabunny@1.66.0.patch in the videoadjust repository,
-  which is the source of the modified file; see README "Mediabunny patch")
+Version: 1.66.8
+Licence: MPL-2.0 (unmodified)
 Source: https://github.com/Vanilagy/mediabunny
 Licence text: https://www.mozilla.org/MPL/2.0/ (also in node_modules/mediabunny/LICENSE)
 
 ## @mediabunny/aac-encoder
-Version: 1.66.0
+Version: 1.66.8
 Licence: MPL-2.0 (package JavaScript and src/bridge.c, unmodified; full text below)
 Source: https://github.com/Vanilagy/mediabunny/tree/main/packages/aac-encoder
-npm: https://www.npmjs.com/package/@mediabunny/aac-encoder/v/1.66.0
+npm: https://www.npmjs.com/package/@mediabunny/aac-encoder/v/1.66.8
 Embedded: FFmpeg libavcodec + libavutil, native AAC encoder only, compiled to WASM by the
   package author. Licence: LGPL-2.1-or-later (full text below).
   FFmpeg source: https://github.com/FFmpeg/FFmpeg
@@ -66,10 +65,10 @@ Using your own build: follow the upstream build instructions above to compile FF
   repository at it (for example with a pnpm override to a local path) and run pnpm build.
 
 ## @mediabunny/ac3
-Version: 1.66.0
+Version: 1.66.8
 Licence: MPL-2.0 (package JavaScript and src/bridge.c, unmodified; full text below)
 Source: https://github.com/Vanilagy/mediabunny/tree/main/packages/ac3
-npm: https://www.npmjs.com/package/@mediabunny/ac3/v/1.66.0
+npm: https://www.npmjs.com/package/@mediabunny/ac3/v/1.66.8
 Embedded: FFmpeg libavcodec + libavutil, AC-3 and E-AC-3 decoders and encoders only, compiled
   to WASM by the package author. The app registers only the decoder. Licence:
   LGPL-2.1-or-later (full text below).
@@ -94,10 +93,10 @@ Using your own build: follow the upstream build instructions above to compile FF
   repository at it (for example with a pnpm override to a local path) and run pnpm build.
 
 ## @mediabunny/mp3-encoder
-Version: 1.66.0
+Version: 1.66.8
 Licence: MPL-2.0 (package JavaScript and src/lame-bridge.c, unmodified; full text below)
 Source: https://github.com/Vanilagy/mediabunny/tree/main/packages/mp3-encoder
-npm: https://www.npmjs.com/package/@mediabunny/mp3-encoder/v/1.66.0
+npm: https://www.npmjs.com/package/@mediabunny/mp3-encoder/v/1.66.8
 Embedded: LAME 3.100 (libmp3lame), compiled to WASM by the package author.
   Licence: LGPL-2.0-or-later (source headers: GNU Library General Public License, "either
   version 2 of the License, or (at your option) any later version"; full text below).

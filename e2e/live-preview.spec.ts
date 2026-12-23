@@ -114,8 +114,11 @@ test(
       .locator('.overlay-adjust > summary')
       .evaluate((summary) => summary.scrollIntoView({ block: 'start' }));
     await expect(stage).toHaveCSS('position', 'sticky');
-    await expect(stage).toBeInViewport({ ratio: 1 });
+    // Chromium 161 can report a sticky element's intersection up to half a pixel off its layout box,
+    // so the exact check that the whole stage is on screen uses the box below.
+    await expect(stage).toBeInViewport({ ratio: 0.99 });
     const scrolledStageBox = (await stage.boundingBox())!;
+    expect(scrolledStageBox.y + scrolledStageBox.height).toBeLessThanOrEqual(640);
     const barBox = (await page.locator('.live-preview-bar').boundingBox())!;
     expect(scrolledStageBox.y).toBeGreaterThanOrEqual(0);
     expect(barBox.y + barBox.height).toBeLessThanOrEqual(0);

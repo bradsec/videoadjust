@@ -120,3 +120,7 @@ The defect is in WebKit's decoder, not in Mediabunny. The GStreamer-backed `Audi
 Mediabunny 1.66.0 keeps the 1.63 behaviour, so the app carries `patches/mediabunny@1.66.0.patch`, applied through `patchedDependencies` in `pnpm-workspace.yaml`. In `AudioDecoderWrapper.decode` (`dist/modules/src/media-sink.js`), when `expectedFirstTimestamp` is negative, the patch shifts input packet timestamps by `-expectedFirstTimestamp`. Output sample timestamps do not change, because the wrapper already rebases output onto `expectedFirstTimestamp`. Remake the patch on every Mediabunny upgrade. Real Safari is still untested.
 
 Filed upstream on 2026-11-14 as https://github.com/Vanilagy/mediabunny/issues/653, with the patch as a suggested guard and an AI disclosure.
+
+## Update 2026-12-24: fixed upstream, patch removed
+
+Mediabunny now shifts decoder input to start at zero (issue #653, closed 2026-11-19; the 1.66.2 release notes list the fix). With Playwright 1.66.1, `e2e/webkit-aac.spec.ts` fails on unpatched 1.66.0 and passes on unpatched 1.66.8 on webkit, iphone and ipad, so the app uses 1.66.8 without a patch.
