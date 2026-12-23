@@ -77,7 +77,7 @@ export async function exportOriginalFrame(
     width: source.displayWidth,
     height: source.displayHeight,
     fit: 'contain',
-  }).getCanvas(settings.timestamp);
+  }).getCanvas(Math.max(settings.timestamp, await track.getFirstTimestamp()));
   if (!frame) throw new Error('No source frame is available at this time.');
   return exportCurrentFrame(
     frame.canvas,

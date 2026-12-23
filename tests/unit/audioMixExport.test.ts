@@ -14,6 +14,7 @@ import {
 } from 'mediabunny';
 import { expect, it, vi } from 'vitest';
 import { audioExtractJob, startConversion } from '../../src/core/convert';
+import { openSink } from '../../src/core/sink';
 
 async function toneInput(amplitude: number): Promise<Input> {
   const target = new BufferTarget();
@@ -70,6 +71,99 @@ it('preserves the original export error when output cancellation also fails', as
   } finally {
     cancel.mockRestore();
     warning.mockRestore();
+    input.dispose();
+  }
+});
+
+it.each(['failure', 'cancel'])(
+  'discards the chosen file after a %s during analysis',
+  async (how) => {
+    const input = await toneInput(0.1);
+    const calls: string[] = [];
+    vi.stubGlobal('window', {
+      showSaveFilePicker: async () => ({
+        createWritable: async () =>
+          new WritableStream({
+            close: () => void calls.push('commit'),
+            abort: () => void calls.push('discard'),
+          }),
+      }),
+    });
+    try {
+      const sink = await openSink({ kind: 'file-stream' }, 'audio.wav', 'audio/wav');
+      const conversion = startConversion({
+        input,
+        target: sink.target,
+        format: new WavOutputFormat(),
+        onProgress: () => {},
+        job: {
+          ...audioExtractJob({
+            format: 'wav',
+            trim: { start: 0, end: 1 },
+            cuts: [{ start: 0.25, end: 0.5 }],
+            channels: 1,
+            bitrate: 128000,
+            copy: false,
+          }),
+          prepare: async () => {
+            if (how === 'cancel') await conversion.cancel();
+            else throw new Error('Audio decoding failed.');
+          },
+        },
+      });
+      await expect(conversion.done).rejects.toThrow();
+      await sink.abort();
+      expect(calls).toEqual(['discard']);
+    } finally {
+      vi.unstubAllGlobals();
+      input.dispose();
+    }
+  },
+);
+
+it('extracts the primary audio track when it is not the first one', async () => {
+  const source = new BufferTarget();
+  const output = new Output({ target: source, format: new Mp4OutputFormat() });
+  const rates = [8000, 16000];
+  const tracks = rates.map(() => new AudioSampleSource({ codec: 'pcm-s16' }));
+  for (const track of tracks) output.addAudioTrack(track);
+  await output.start();
+  for (const [index, track] of tracks.entries()) {
+    const sample = new AudioSample({
+      data: new Float32Array(rates[index]!),
+      format: 'f32-planar',
+      sampleRate: rates[index]!,
+      numberOfChannels: 1,
+      timestamp: 0,
+    });
+    await track.add(sample);
+    sample.close();
+    track.close();
+  }
+  await output.finalize();
+  const input = new Input({ source: new BufferSource(source.buffer!), formats: ALL_FORMATS });
+  const target = new BufferTarget();
+  let result: Input | undefined;
+  try {
+    // The higher bitrate makes the second track primary.
+    expect(await (await input.getPrimaryAudioTrack())!.getSampleRate()).toBe(16000);
+    await startConversion({
+      input,
+      target,
+      format: new WavOutputFormat(),
+      onProgress: () => {},
+      job: audioExtractJob({
+        format: 'wav',
+        trim: { start: 0, end: 1 },
+        channels: 1,
+        bitrate: 128000,
+        copy: false,
+      }),
+    }).done;
+    result = new Input({ source: new BufferSource(target.buffer!), formats: ALL_FORMATS });
+    expect(await (await result.getPrimaryAudioTrack())!.getSampleRate()).toBe(16000);
+  } finally {
+    result?.dispose();
     input.dispose();
   }
 });

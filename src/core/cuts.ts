@@ -68,10 +68,11 @@ export function outputToSource(time: number, trim: Trim, cuts?: readonly Cut[]):
   let elapsed = 0;
   for (const range of keptRanges(trim, cuts)) {
     const end = elapsed + range.end - range.start;
-    if (time < end) return range.start + time - elapsed;
+    // Sums of decimals such as 0.8 - 0.2 overshoot slightly; a time at a join belongs after it.
+    if (time < end - 1e-9) return Math.max(range.start, range.start + time - elapsed);
     elapsed = end;
   }
-  return time === elapsed && elapsed > 0 ? trim.end : null;
+  return elapsed > 0 && Math.abs(time - elapsed) <= 1e-9 ? trim.end : null;
 }
 
 /** What the cut controls edit: the removed ranges and the fade through black at each join. */

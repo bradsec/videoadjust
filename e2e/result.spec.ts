@@ -453,6 +453,54 @@ test('a saved export is read back from disk so the result previews it', async ({
   await expect(page.getByRole('link', { name: /Download/ })).toHaveCount(0);
 });
 
+for (const cut of [true, false]) {
+  test(`a failed export keeps the file it was to replace, ${cut ? 'with' : 'without'} a cut`, async ({
+    page,
+  }) => {
+    test.setTimeout(90_000);
+    await page.addInitScript(() => {
+      (
+        window as unknown as { showSaveFilePicker: () => Promise<FileSystemFileHandle> }
+      ).showSaveFilePicker = async () => {
+        const dir = await navigator.storage.getDirectory();
+        const handle = await dir.getFileHandle('existing.mp4', { create: true });
+        const previous = await handle.createWritable();
+        await previous.write('previous contents');
+        await previous.close();
+        const encode = VideoEncoder.prototype.encode;
+        let frames = 0;
+        VideoEncoder.prototype.encode = function (...args) {
+          if (++frames === 10) throw new DOMException('Encoder failed', 'EncodingError');
+          return encode.apply(this, args);
+        };
+        return handle;
+      };
+    });
+    await open(page, 'land-1080p30-aac.mp4');
+    const canWrite = await page.evaluate(async () => {
+      try {
+        const dir = await navigator.storage.getDirectory();
+        const handle = await dir.getFileHandle('probe', { create: true });
+        return typeof (handle as { createWritable?: unknown }).createWritable === 'function';
+      } catch {
+        return false;
+      }
+    });
+    test.skip(!canWrite, 'This browser cannot write to origin-private files');
+    if (cut) await page.getByRole('button', { name: 'Add cut' }).click();
+    else await reencode(page);
+    await exportButton(page).click();
+    await expect(page.getByText('The export failed', { exact: true })).toBeVisible({
+      timeout: 60_000,
+    });
+    const contents = await page.evaluate(async () => {
+      const dir = await navigator.storage.getDirectory();
+      return (await (await dir.getFileHandle('existing.mp4')).getFile()).text();
+    });
+    expect(contents).toBe('previous contents');
+  });
+}
+
 test('a failed share of a saved export does not point to a missing Download', async ({ page }) => {
   test.setTimeout(90_000);
   await page.addInitScript(() => {

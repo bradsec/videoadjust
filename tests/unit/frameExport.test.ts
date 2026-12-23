@@ -1,7 +1,11 @@
+import { readFileSync } from 'node:fs';
+import { ALL_FORMATS, BufferSource, CanvasSink, Input } from 'mediabunny';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { exportCurrentFrame, preparedFrameMatrix } from '../../src/core/frameExport';
+import * as frameExport from '../../src/core/frameExport';
 import * as overlays from '../../src/core/overlays';
 import * as styles from '../../src/core/style';
+import { exportOriginalFrame } from '../../src/ui/prepareMedia';
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -76,6 +80,43 @@ it('captures output pixels in geometry, colour/style, overlay order and releases
   expect(order).toEqual(['source', 'correct and style', 'style', 'overlay']);
   expect(encode).toHaveBeenCalledWith({ type: 'image/png', quality: 0.92 });
   expect(destroy).toHaveBeenCalledTimes(1);
+});
+
+it('saves the first frame when the playhead is before the video starts', async () => {
+  const input = new Input({
+    source: new BufferSource(readFileSync('tests/fixtures/late-video.mp4')),
+    formats: ALL_FORMATS,
+  });
+  const canvas = {} as OffscreenCanvas;
+  // Mediabunny returns null for a time before the first frame, at 0.3 s here.
+  vi.spyOn(CanvasSink.prototype, 'getCanvas').mockImplementation(async (timestamp) =>
+    timestamp < 0.3 ? null : { canvas, timestamp, duration: 1 / 30 },
+  );
+  const blob = new Blob(['frame']);
+  const save = vi.spyOn(frameExport, 'exportCurrentFrame').mockResolvedValue(blob);
+  const settings = { output: { width: 320, height: 180 }, timestamp: 0.1 };
+  try {
+    expect(
+      await exportOriginalFrame(
+        input,
+        {
+          codec: 'avc',
+          decodable: true,
+          displayWidth: 320,
+          displayHeight: 180,
+          rotation: 0,
+          fps: 30,
+          bitrate: null,
+        },
+        settings,
+        {},
+        'image/png',
+      ),
+    ).toBe(blob);
+    expect(save.mock.calls[0]![0]).toBe(canvas);
+  } finally {
+    input.dispose();
+  }
 });
 
 describe('prepared frame matrix', () => {

@@ -266,6 +266,8 @@ export async function exportGif(
     settings.loop,
     settings.cuts,
   );
+  // Video can start after the audio; its first frame stands in for the time before it.
+  const firstFrame = await track.getFirstTimestamp();
   const rotated = rotatedSize(video.displayWidth, video.displayHeight, transform?.rotate ?? 0);
   const crop = normalizeCrop(
     rotated.width,
@@ -337,7 +339,7 @@ export async function exportGif(
       signal.addEventListener('abort', onAbort, { once: true });
       worker.postMessage(message, transfer);
     });
-  const frames = sink.canvasesAtTimestamps(timestamps);
+  const frames = sink.canvasesAtTimestamps(timestamps.map((time) => Math.max(time, firstFrame)));
   try {
     let i = 0;
     for await (const frame of frames) {

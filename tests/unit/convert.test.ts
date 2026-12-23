@@ -53,6 +53,46 @@ describe('conversion jobs', () => {
     expect(cutVideoFrameTiming(1.1, 0.1, ranges)).toBeNull();
     expect(cutVideoFrameTiming(2, 0.1, ranges)).toEqual({ timestamp: 1, duration: 0.1 });
   });
+  it('shows the rest of a frame that starts inside a cut and lasts past it', () => {
+    const ranges = [
+      { start: 0, end: 2 },
+      { start: 4, end: 10 },
+    ];
+    expect(cutVideoFrameTiming(3, 5, ranges)).toEqual({ timestamp: 2, duration: 4 });
+  });
+  it('joins both parts of a frame that spans a whole cut', () => {
+    const ranges = [
+      { start: 0, end: 3 },
+      { start: 5, end: 10 },
+    ];
+    expect(cutVideoFrameTiming(2, 5, ranges)).toEqual({ timestamp: 2, duration: 3 });
+  });
+  it('drops slivers of removed frames left by timestamp rounding', () => {
+    const ranges = [
+      { start: 0, end: 1 },
+      { start: 2, end: 3 },
+    ];
+    const frame = 1 / 30;
+    // Mediabunny aligns to slots a hair early; Matroska rounds to whole milliseconds.
+    expect(cutVideoFrameTiming(1 - 1e-9, frame, ranges)).toBeNull();
+    expect(cutVideoFrameTiming(0.9995, frame, ranges)).toBeNull();
+    expect(cutVideoFrameTiming(2.0005 - frame, frame, ranges)).toBeNull();
+    expect(cutVideoFrameTiming(2 - 1e-9, frame, ranges)).toMatchObject({ timestamp: 1 });
+    // Very short frames of a high frame rate source are all kept.
+    expect(cutVideoFrameTiming(0.5, 1 / 480, ranges)).toEqual({
+      timestamp: 0.5,
+      duration: 1 / 480,
+    });
+  });
+  it('does not stretch a removed frame over a join at a lowered frame rate', () => {
+    const ranges = [
+      { start: 0, end: 1 },
+      { start: 1.55, end: 3 },
+    ];
+    // A 0.1 s output slot holds a 30 fps frame that ended before the cut did.
+    expect(cutVideoFrameTiming(1.5, 0.1, ranges, 1 / 30)).toBeNull();
+    expect(cutVideoFrameTiming(1.6, 0.1, ranges, 1 / 30)?.duration).toBe(0.1);
+  });
   it('re-encodes joined video and mixes audio when sections are cut', () => {
     const job = shrinkJob({
       ...base,
@@ -198,6 +238,7 @@ describe('conversion jobs', () => {
       options: {
         trim: audio.trim,
         tags: {},
+        tracks: 'primary',
         video: { discard: true },
         audio: { codec: 'mp3', quality: new Quality({ bitrate: 128_000 }), numberOfChannels: 2 },
       },

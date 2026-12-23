@@ -290,53 +290,72 @@ test('streamed preview copy plays before it is done, with centred status and Can
   await expect(preview).not.toHaveAttribute('src', /^blob:/);
 });
 
-test('proxied frame save draws the full-resolution original', async ({ page, browserName }) => {
-  // The frame-save path is engine independent; CI WebKit builds the preview copy too slowly.
-  test.skip(browserName !== 'chromium', 'CI WebKit encodes the preview copy too slowly');
-  test.setTimeout(120_000);
-  await page.addInitScript(() => {
-    delete (window as unknown as Record<string, unknown>).showSaveFilePicker;
-    delete (Window.prototype as unknown as Record<string, unknown>).showSaveFilePicker;
-    const canPlayType = HTMLMediaElement.prototype.canPlayType;
-    HTMLMediaElement.prototype.canPlayType = function (mime) {
-      if (mime.includes('mp4a.40.2')) return '';
-      return canPlayType.call(this, mime);
-    };
-    const draw = OffscreenCanvasRenderingContext2D.prototype.drawImage;
-    OffscreenCanvasRenderingContext2D.prototype.drawImage = function (
-      this: OffscreenCanvasRenderingContext2D,
-      ...args
-    ) {
-      const source = args[0];
-      const state = window as Window & {
-        captureFrame?: boolean;
-        savedFrameSource?: [number, number];
+for (const streaming of [false, true])
+  test(`frame save draws the full-resolution original ${streaming ? 'while the preview copy streams' : 'behind a finished preview copy'}`, async ({
+    page,
+    browserName,
+  }) => {
+    // The frame-save path is engine independent; CI WebKit builds the preview copy too slowly.
+    test.skip(browserName !== 'chromium', 'CI WebKit encodes the preview copy too slowly');
+    test.setTimeout(120_000);
+    await page.addInitScript(() => {
+      delete (window as unknown as Record<string, unknown>).showSaveFilePicker;
+      delete (Window.prototype as unknown as Record<string, unknown>).showSaveFilePicker;
+      const canPlayType = HTMLMediaElement.prototype.canPlayType;
+      HTMLMediaElement.prototype.canPlayType = function (mime) {
+        if (mime.includes('mp4a.40.2')) return '';
+        return canPlayType.call(this, mime);
       };
-      if (
-        state.captureFrame &&
-        (source instanceof HTMLCanvasElement || source instanceof OffscreenCanvas)
-      )
-        state.savedFrameSource = [source.width, source.height];
-      return Reflect.apply(draw, this, args);
-    } as typeof draw;
-  });
-  await page.goto('/');
-  await page.setInputFiles('#file', fixture);
-  await expect(page.locator('.preview-proxy-status')).toBeHidden({ timeout: 30_000 });
-  await expect
-    .poll(() =>
-      page.locator('.preview-video').evaluate((video: HTMLVideoElement) => video.videoWidth),
-    )
-    .toBe(1280);
-  await page.evaluate(() => ((window as Window & { captureFrame?: boolean }).captureFrame = true));
-  await page.getByRole('button', { name: 'Save frame as PNG' }).click();
-  await expect(page.getByRole('link', { name: 'Download frame' })).toBeVisible();
-  expect(
+      const draw = OffscreenCanvasRenderingContext2D.prototype.drawImage;
+      OffscreenCanvasRenderingContext2D.prototype.drawImage = function (
+        this: OffscreenCanvasRenderingContext2D,
+        ...args
+      ) {
+        const source = args[0];
+        const state = window as Window & {
+          captureFrame?: boolean;
+          savedFrameSource?: [number, number];
+        };
+        if (
+          state.captureFrame &&
+          // The preview copy draws to its own smaller canvases while it converts.
+          this.canvas.width === 1920 &&
+          (source instanceof HTMLCanvasElement || source instanceof OffscreenCanvas)
+        )
+          state.savedFrameSource = [source.width, source.height];
+        return Reflect.apply(draw, this, args);
+      } as typeof draw;
+    });
+    await page.goto('/');
+    const preview = page.locator('.preview-video');
+    if (streaming) {
+      await page.setInputFiles('#file', streamingFixture);
+      await expect
+        .poll(() => preview.evaluate((video: HTMLVideoElement) => video.currentTime), {
+          timeout: 30_000,
+        })
+        .toBeGreaterThan(0.1);
+      await preview.evaluate((video: HTMLVideoElement) => video.pause());
+      // Use original leaves once the copy is done.
+      await expect(page.getByRole('button', { name: 'Use original' })).toBeVisible();
+    } else {
+      await page.setInputFiles('#file', fixture);
+      await expect(page.locator('.preview-proxy-status')).toBeHidden({ timeout: 30_000 });
+    }
+    await expect
+      .poll(() => preview.evaluate((video: HTMLVideoElement) => video.videoWidth))
+      .toBe(1280);
     await page.evaluate(
-      () => (window as Window & { savedFrameSource?: [number, number] }).savedFrameSource,
-    ),
-  ).toEqual([1920, 1080]);
-});
+      () => ((window as Window & { captureFrame?: boolean }).captureFrame = true),
+    );
+    await page.getByRole('button', { name: 'Save frame as PNG' }).click();
+    await expect(page.getByRole('link', { name: 'Download frame' })).toBeVisible();
+    expect(
+      await page.evaluate(
+        () => (window as Window & { savedFrameSource?: [number, number] }).savedFrameSource,
+      ),
+    ).toEqual([1920, 1080]);
+  });
 
 test('Chromium builds a proxy when presented video frames are black but filmstrip frames are visible', async ({
   page,

@@ -178,7 +178,6 @@ export function createExportFlow(
         },
       });
       cancelExport = () => {
-        // The abort has to land before Mediabunny closes the stream, or the partial file is committed.
         void sink.abort();
         void job.cancel();
       };

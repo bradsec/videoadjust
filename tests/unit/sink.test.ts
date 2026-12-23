@@ -53,7 +53,10 @@ describe('openSink abort', () => {
         calls.abort++;
       },
     });
-    const handle = { createWritable: async () => writable };
+    const handle = {
+      createWritable: async () => writable,
+      getFile: async () => new File([], 'saved'),
+    };
     (globalThis as { window?: unknown }).window = { showSaveFilePicker: async () => handle };
     return calls;
   }
@@ -77,6 +80,33 @@ describe('openSink abort', () => {
     // Mediabunny closes its stream writer when an output is canceled.
     const writer = (sink.target as unknown as { _writable: WritableStream })._writable.getWriter();
     await writer.close();
+    expect(calls).toEqual({ close: 0, abort: 1 });
+  });
+
+  test('only finish commits the file, so a failed export that closes its stream is discarded', async () => {
+    const calls = fakePicker();
+    const sink = await openSink({ kind: 'file-stream' }, 'a-small.mp4', 'video/mp4');
+    const writer = (sink.target as unknown as { _writable: WritableStream })._writable.getWriter();
+    await writer.close();
+    expect(calls).toEqual({ close: 0, abort: 0 });
+    await sink.abort();
+    expect(calls).toEqual({ close: 0, abort: 1 });
+  });
+
+  test('finish commits the file once', async () => {
+    const calls = fakePicker();
+    const sink = await openSink({ kind: 'file-stream' }, 'a-small.mp4', 'video/mp4');
+    const writer = (sink.target as unknown as { _writable: WritableStream })._writable.getWriter();
+    await writer.close();
+    await sink.finish();
+    expect(calls).toEqual({ close: 1, abort: 0 });
+  });
+
+  test('finish after abort rejects without committing the file', async () => {
+    const calls = fakePicker();
+    const sink = await openSink({ kind: 'file-stream' }, 'a-small.mp4', 'video/mp4');
+    await sink.abort();
+    await expect(sink.finish()).rejects.toThrow();
     expect(calls).toEqual({ close: 0, abort: 1 });
   });
 

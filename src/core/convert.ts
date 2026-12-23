@@ -18,7 +18,14 @@ import {
   type Target,
 } from 'mediabunny';
 import type { AudioExtractSettings, AudioFormat } from './audioExtract';
-import { createJoinFade, keptRanges, normalizeCutFade, normalizeCuts, type Cut } from './cuts';
+import {
+  createJoinFade,
+  keptRanges,
+  normalizeCutFade,
+  normalizeCuts,
+  outputToSource,
+  type Cut,
+} from './cuts';
 import { processedAudioOptions, hasAudioProcessing, type AudioProcessing } from './audioProcess';
 import {
   createMixProcessor,
@@ -40,7 +47,7 @@ import { assertConversionValid, initConversion } from './conversionCheck';
 export { checkConversion, ConversionInvalidError, discardedPrimaryTracks } from './conversionCheck';
 
 export type ConversionJob = {
-  options: Pick<ConversionOptions, 'video' | 'audio' | 'trim' | 'tags'>;
+  options: Pick<ConversionOptions, 'video' | 'audio' | 'trim' | 'tags' | 'tracks'>;
   keeps: { video: boolean; audio: boolean };
   cleanup?: () => void;
   readonly styleDropped?: boolean;
@@ -75,21 +82,37 @@ function exportFrameRate(fps: number, source?: SourceInfo): number | undefined {
   return nominal * (1 + 1e-9);
 }
 
+// Timestamps are only close to the true frame times: aligned slots start a hair early and
+// Matroska rounds to whole milliseconds. A shorter piece of a frame at a cut is not real footage.
+const MIN_FRAME_PIECE = 0.005;
+
+/**
+ * Output timing for a source frame, or null when a cut removes it. A frame that starts inside
+ * a cut and is still on screen after it starts at the join, and one that spans a cut covers
+ * both sides. `shownFor` is how long the picture itself lasts when `duration` is a longer
+ * output slot of a lowered frame rate.
+ */
 export function cutVideoFrameTiming(
   sourceTime: number,
   duration: number,
   ranges: readonly Cut[],
+  shownFor = duration,
 ): { timestamp: number; duration: number } | null {
-  let timestamp = 0;
+  const shortest = Math.min(MIN_FRAME_PIECE, shownFor / 2);
+  let timing: { timestamp: number; duration: number } | null = null;
+  let elapsed = 0;
   for (const range of ranges) {
-    if (sourceTime >= range.start && sourceTime < range.end)
-      return {
-        timestamp: timestamp + sourceTime - range.start,
-        duration: Math.min(duration, range.end - sourceTime),
-      };
-    timestamp += range.end - range.start;
+    const start = Math.max(sourceTime, range.start);
+    const skipped = start - sourceTime;
+    const length = Math.min(duration - skipped, range.end - start);
+    if (start < range.end && length >= shortest) {
+      if (timing) timing.duration += length;
+      else if (shownFor - skipped >= shortest)
+        timing = { timestamp: elapsed + start - range.start, duration: length };
+    }
+    elapsed += range.end - range.start;
   }
-  return null;
+  return timing;
 }
 
 function mixedAudioJob(
@@ -193,6 +216,12 @@ export function shrinkJob(
     decorated;
   const copiesVideo = !!v && s.passthrough && !reencode;
   const frameRate = v ? exportFrameRate(v.fps, source) : undefined;
+  // Without a fixed output rate, one frame can be held for seconds, so its level at the start
+  // alone could keep the picture black long after the fade.
+  const levelAt = ({ timestamp, duration }: { timestamp: number; duration: number }) =>
+    frameRate === undefined && duration > 0.1
+      ? Math.max(...[0, 0.5, 1].map((part) => fadeAt(timestamp + duration * part)))
+      : fadeAt(timestamp);
   let canvas: OffscreenCanvas | undefined;
   let fittedCanvas: OffscreenCanvas | undefined;
   let styleCanvas: OffscreenCanvas | undefined;
@@ -230,12 +259,23 @@ export function shrinkJob(
                   // Samples arrive rotated, flipped, cropped and resized, so overlays land in
                   // output space. sample.draw reads the whole frame, which WebKit handles.
                   process: async (sample: VideoSample) => {
-                    const sourceTime = sample.timestamp + s.trim.start;
+                    const frameTime = sample.timestamp + s.trim.start;
                     const timing = cuts.length
-                      ? cutVideoFrameTiming(sourceTime, sample.duration, ranges)
+                      ? cutVideoFrameTiming(
+                          frameTime,
+                          sample.duration,
+                          ranges,
+                          frameRate === undefined || !source?.video
+                            ? sample.duration
+                            : Math.min(sample.duration, 1 / source.video.fps),
+                        )
                       : null;
                     if (cuts.length && !timing) return null;
-                    const level = timing ? fadeAt(timing.timestamp) : 1;
+                    // A frame that starts inside a cut is first seen at the join.
+                    const sourceTime = timing
+                      ? (outputToSource(timing.timestamp, s.trim, cuts) ?? frameTime)
+                      : frameTime;
+                    const level = timing ? levelAt(timing) : 1;
                     if (!decorated && level === 1) {
                       // Mediabunny closes the input sample itself, so retime it in place.
                       sample.setTimestamp(timing!.timestamp);
@@ -372,6 +412,8 @@ export function audioExtractJob(
       trim: { start: s.trim.start, end: s.trim.end },
       // Extracted audio never carries source tags (location, device, dates); there is no keep option.
       tags: {},
+      // MP3 and WAV hold one track; without this the first one would take the primary one's place.
+      tracks: 'primary',
       video: { discard: true },
       audio:
         mixed || !mixHasAudio(s.mix, sourceHasAudio)

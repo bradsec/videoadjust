@@ -1,6 +1,7 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 import type { ConvertResult, GifResult } from './harness';
 import type { AudioExtractSettings } from '../src/core/audioExtract';
+import type { Cut } from '../src/core/cuts';
 import type { GifSettings } from '../src/core/gifExport';
 import type { Settings } from '../src/core/types';
 
@@ -94,6 +95,88 @@ test.describe('cut export', () => {
     };
     const r = ok(await page.evaluate((s) => window.vrHarness.exportGif(s), settings));
     expect(r.frames).toBe(10);
+  });
+});
+
+test.describe('cut boundaries', () => {
+  const load = async (page: Page, name: string) => {
+    await page.goto('/e2e/harness.html');
+    await page.setInputFiles(
+      '#file',
+      new URL(`../tests/fixtures/${name}`, import.meta.url).pathname,
+    );
+    const canAvc = await page.evaluate(() => window.vrHarness.canEncodeVideo('avc', 640, 360));
+    test.skip(!canAvc, 'This browser build has no H.264 WebCodecs encoder');
+    const read = await page.evaluate(() => window.vrHarness.readSource());
+    if (!read.ok || !read.info.video) throw new Error('fixture did not read');
+    return { fps: read.info.video.fps, end: read.info.durationSec };
+  };
+
+  for (const { name, cut, frames, title } of [
+    {
+      title: '30 fps',
+      name: 'counter-30fps-ms.mkv',
+      cut: { start: 1, end: 2 },
+      frames: [28, 29, 60, 61],
+    },
+    {
+      title: '29.97 fps cut on whole seconds',
+      name: 'counter-2997fps-ms.mkv',
+      cut: { start: 1, end: 2 },
+      frames: [28, 29, 60, 61],
+    },
+    {
+      title: '29.97 fps cut on exact frame times',
+      name: 'counter-2997fps-ms.mkv',
+      cut: { start: (31 * 1001) / 30000, end: (61 * 1001) / 30000 },
+      frames: [29, 30, 61, 62],
+    },
+  ])
+    test(`a cut removes exactly its own frames: ${title}`, async ({ page }) => {
+      const { fps, end } = await load(page, name);
+      const settings: Settings = {
+        container: 'mp4',
+        passthrough: false,
+        trim: { start: 0, end },
+        cuts: [cut],
+        video: { codec: 'avc', width: 640, height: 360, fps, bitrate: 1_000_000 },
+        audio: null,
+      };
+      const r = await page.evaluate((s) => window.vrHarness.convertFrameCounters(s, 10), settings);
+      if (!r.ok) throw new Error(r.error.message);
+      const join = r.counters.findIndex((n) => n > frames[1]!);
+      expect(r.counters.slice(join - 2, join + 2)).toEqual(frames);
+    });
+
+  test('a held frame that lasts past a cut is shown after it, with or without a fade', async ({
+    page,
+  }) => {
+    // Red to 2 s, one green frame held from 2 to 7 s, then blue.
+    const { fps, end } = await load(page, 'held-frame.mp4');
+    const greenAt = async (at: number, cut: Cut, cutFade: number) => {
+      const settings: Settings = {
+        container: 'mp4',
+        passthrough: false,
+        trim: { start: 0, end },
+        cuts: [cut],
+        cutFade,
+        video: { codec: 'avc', width: 320, height: 180, fps, bitrate: 500_000 },
+        audio: null,
+      };
+      const r = ok(
+        await page.evaluate(
+          ([s, t]) => window.vrHarness.convertToMemory(s, 'never', true, undefined, t),
+          [settings, at] as const,
+        ),
+      );
+      const [red, green, blue] = r.pixelSamples![1]!;
+      return green > 180 && red < 80 && blue < 80;
+    };
+    // The join is at 1.5 s and the green frame lasts to 4.5 s.
+    expect(await greenAt(3, { start: 1.5, end: 4 }, 0)).toBe(true);
+    expect(await greenAt(3, { start: 1.5, end: 4 }, 1)).toBe(true);
+    // The green frame spans this whole cut and lasts to 5 s.
+    expect(await greenAt(4, { start: 3, end: 5 }, 1)).toBe(true);
   });
 });
 

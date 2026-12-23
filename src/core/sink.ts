@@ -20,7 +20,8 @@ export function chooseSink(opts: {
 export interface OpenSink {
   target: Target;
   /**
-   * The output to preview: the in-memory blob, or for a file stream the saved file read back
+   * Commits a file stream; nothing else does. Call it only after the conversion succeeds.
+   * Returns the output to preview: the in-memory blob, or for a file stream the saved file read back
    * from disk (a disk-backed File, not a copy in memory). Null if the saved file cannot be read.
    */
   finish(): Promise<Blob | null>;
@@ -128,17 +129,17 @@ export async function openSink(
   const file = (await handle.createWritable()) as unknown as WritableStream<StreamTargetChunk>;
   const fileWriter = file.getWriter();
   let aborted = false;
-  // Mediabunny closes its writer on cancel as well as on success, and closing a
-  // FileSystemWritableFileStream commits whatever was written. This wrapper turns that
-  // close into a no-op once abort() has run, so a canceled export is discarded instead.
+  // Mediabunny closes its writer on failure and cancel as well as on success, and closing a
+  // FileSystemWritableFileStream replaces the chosen file with whatever was written. So this
+  // wrapper has no close handler: only finish() commits, and abort() discards.
   const writable = new WritableStream<StreamTargetChunk>({
     write: (chunk) => fileWriter.write(chunk),
-    close: () => (aborted ? undefined : fileWriter.close()),
     abort: (reason) => fileWriter.abort(reason),
   });
   return {
     target: new StreamTarget(writable, { chunked: true }),
     async finish() {
+      await fileWriter.close();
       return savedFile(handle);
     },
     async abort() {
