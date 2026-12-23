@@ -1,6 +1,7 @@
 import AxeBuilder from '@axe-core/playwright';
 import { readFileSync } from 'node:fs';
 import { expect, test, type Locator, type Page } from '@playwright/test';
+import { openSection } from './sections';
 import type { ConvertResult, GifResult } from './harness';
 import type { GifSettings } from '../src/core/gifExport';
 import type { Overlays } from '../src/core/overlays';
@@ -383,4 +384,37 @@ test('the text effect can be turned off', async ({ page }) => {
   await expect(page.getByLabel('Effect colour', { exact: true })).toBeVisible();
   await effect.selectOption({ label: 'No effect' });
   await expect(page.getByLabel('Effect colour', { exact: true })).toBeHidden();
+});
+
+test('turning on the text overlay asks for text and focuses its field', async ({ page }) => {
+  await page.goto('/');
+  await page.setInputFiles('#file', fixture);
+  await openSection(page, 'overlay');
+  const state = page.locator('.overlay-adjust > summary .adjust-state');
+  await expect(state).toHaveText('Off');
+  await page.getByLabel('Text overlay', { exact: true }).check();
+  await expect(state).toHaveText('Add text');
+  await expect(page.getByLabel('Overlay text', { exact: true })).toBeFocused();
+  await page.keyboard.type('Title');
+  await expect(state).toHaveText('Text');
+});
+
+test('Reset all clears the chosen overlay image file', async ({ page }) => {
+  await page.goto('/');
+  await page.setInputFiles('#file', fixture);
+  await openSection(page, 'overlay');
+  await page.getByLabel('Image overlay', { exact: true }).check();
+  const file = page.getByLabel('Overlay image', { exact: true });
+  await file.setInputFiles({
+    name: 'logo.svg',
+    mimeType: 'image/svg+xml',
+    buffer: Buffer.from(
+      '<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40"><rect width="40" height="40" fill="red"/></svg>',
+    ),
+  });
+  await expect(page.getByRole('button', { name: 'Position overlay' })).toBeVisible();
+  await page.getByRole('button', { name: 'Reset all' }).first().click();
+  await page.getByRole('button', { name: 'Confirm reset' }).click();
+  await expect(page.getByLabel('Image overlay', { exact: true })).not.toBeChecked();
+  expect(await file.evaluate((input: HTMLInputElement) => input.files!.length)).toBe(0);
 });

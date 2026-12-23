@@ -197,12 +197,14 @@
   border: 0;
   border-radius: calc(var(--r-md) - 4px);
 }
-.overlay-setting input[type='file'] {
+.overlay-setting input[type='file'],
+.caption-adjust input[type='file'] {
   width: 100%;
   color: var(--text-2);
   font-size: var(--fs-14);
 }
-.overlay-setting input[type='file']::file-selector-button {
+.overlay-setting input[type='file']::file-selector-button,
+.caption-adjust input[type='file']::file-selector-button {
   min-height: var(--tap);
   margin-right: var(--s-3);
   padding: 0 var(--s-4);
@@ -378,6 +380,7 @@
   margin: 0;
 }
 .cut-list {
+  container: cuts / inline-size;
   display: grid;
   gap: var(--s-2);
 }
@@ -386,10 +389,10 @@
 }
 .cut-row {
   display: grid;
-  grid-template-columns: 4.5rem max-content max-content 1fr;
-  grid-template-areas: 'label start end remove';
+  grid-template-columns: 3.5rem max-content max-content 1fr max-content;
+  grid-template-areas: 'label start end before remove';
   align-items: center;
-  gap: var(--s-2) var(--s-5);
+  gap: var(--s-2) var(--s-3);
 }
 .cut-row-label {
   grid-area: label;
@@ -408,6 +411,10 @@
 }
 .cut-time-end {
   grid-area: end;
+}
+.cut-row .cut-before {
+  grid-area: before;
+  justify-self: end;
 }
 .cut-row .cut-remove {
   grid-area: remove;
@@ -434,10 +441,11 @@
   width: auto;
   min-width: 10rem;
 }
-@media (max-width: 699px) {
+/* The canvas can be narrower beside the inspector than on a phone held sideways. */
+@container cuts (max-width: 679px) {
   .cut-row {
-    grid-template-columns: 1fr auto;
-    grid-template-areas: 'label remove' 'start start' 'end end';
+    grid-template-columns: 1fr auto auto;
+    grid-template-areas: 'label before remove' 'start start start' 'end end end';
   }
 }
 .trim-handle {
@@ -640,11 +648,17 @@
 .caption-adjust .setting {
   grid-template-columns: minmax(0, 1fr);
 }
-.caption-adjust input[type='file'] {
-  max-width: 100%;
-}
 .caption-add {
   justify-self: start;
+}
+.caption-save {
+  display: grid;
+  gap: var(--s-2);
+  justify-items: start;
+}
+.caption-save[hidden],
+.caption-save p:empty {
+  display: none;
 }
 .caption-list {
   display: grid;
@@ -661,6 +675,9 @@
 .caption-row-label {
   flex-basis: 100%;
   color: var(--text-2);
+}
+.caption-row .trim-error {
+  flex-basis: 100%;
 }
 .caption-row .trim-input {
   width: 8ch;

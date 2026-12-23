@@ -1,16 +1,25 @@
 import {
   DEFAULT_CAPTIONS,
+  MAX_CAPTION_BYTES,
   MAX_CAPTIONS,
   normalizeCaptions,
   parseSubtitles,
+  serializeSrt,
   type Caption,
   type CaptionSettings,
 } from '../core/captions';
 import { el, icon, INSPECTOR_GROUP } from './dom';
-import { formatDuration } from './format';
-import { parseTimecode } from './timelineTicks';
+import { mountTimeRows, timeField, type TimeField } from './timeRows';
 
-const MAX_FILE_BYTES = 2_000_000;
+const SRT_NAME = 'captions-source.srt';
+
+interface CaptionRow {
+  node: HTMLElement;
+  cue: Caption;
+  show(index: number): void;
+}
+
+const cueKey = (cue: Caption) => JSON.stringify([cue.start, cue.end, cue.text]);
 
 function select<T extends string>(label: string, options: [T, string][], hint: string) {
   const node = el('select', 'setting-select');
@@ -30,6 +39,7 @@ export function mountCaptionPanel(
   video: HTMLVideoElement,
   duration: number,
   onChange: (captions: CaptionSettings) => void,
+  onJump: (time: number) => void,
 ) {
   const details = el('details', 'adjust caption-adjust');
   details.name = INSPECTOR_GROUP;
@@ -48,7 +58,7 @@ export function mountCaptionPanel(
   const help = el(
     'p',
     'setting-help',
-    'Import an SRT or WebVTT file, or add captions at the playhead. Times follow the source video.',
+    'Import an SRT or WebVTT file, or add captions at the playhead. Times follow the source video, and captions in trimmed or cut parts are not exported.',
   );
   const file = el('input');
   file.type = 'file';
@@ -60,6 +70,16 @@ export function mountCaptionPanel(
   const add = el('button', 'btn caption-add', 'Add caption');
   add.type = 'button';
   add.title = 'Add a two-second caption at the playhead';
+  const save = el('button', 'btn', 'Save source captions (.srt)');
+  save.type = 'button';
+  const saveHelp = el(
+    'p',
+    'setting-help',
+    'Saves every caption at its source time, including captions in trimmed or cut parts, so you can import them again with this video. Size, position and background are not saved.',
+  );
+  const link = el('p');
+  const saveGroup = el('div', 'caption-save');
+  saveGroup.append(saveHelp, save, link);
   const size = select(
     'Size',
     [
@@ -86,7 +106,18 @@ export function mountCaptionPanel(
     'Outline the text, or draw a dark box behind it',
   );
   const list = el('div', 'caption-list');
-  setting.append(head, help, file, status, add, size.wrap, position.wrap, background.wrap, list);
+  setting.append(
+    head,
+    help,
+    file,
+    status,
+    add,
+    size.wrap,
+    position.wrap,
+    background.wrap,
+    saveGroup,
+    list,
+  );
   controls.append(setting);
   details.append(heading, controls);
 
@@ -94,11 +125,23 @@ export function mountCaptionPanel(
   let shown = '';
   const commit = (next: Partial<CaptionSettings>) =>
     onChange(normalizeCaptions({ ...current, ...next }));
+  // Counts imports, so a file still being read when a newer one, a reset or another video
+  // replaces it is dropped.
+  let importToken = 0;
+  let savedUrl: string | undefined;
+  const dropSaved = () => {
+    if (!savedUrl) return;
+    URL.revokeObjectURL(savedUrl);
+    savedUrl = undefined;
+    link.replaceChildren();
+    report('');
+  };
   const report = (text: string) => {
     status.textContent = text;
     status.hidden = !text;
   };
   reset.addEventListener('click', () => {
+    importToken++;
     report('');
     onChange(DEFAULT_CAPTIONS);
   });
@@ -106,18 +149,20 @@ export function mountCaptionPanel(
     const selected = file.files?.[0];
     file.value = '';
     if (!selected) return;
-    if (selected.size > MAX_FILE_BYTES) return report('Choose a captions file under 2 MB.');
+    const token = ++importToken;
+    if (selected.size > MAX_CAPTION_BYTES) return report('Choose a captions file under 2 MB.');
     try {
       const cues = parseSubtitles(await selected.text());
+      if (token !== importToken) return;
       if (!cues.length) return report('No captions found in that file.');
+      commit({ cues });
       report(
         cues.length > MAX_CAPTIONS
           ? `Imported the first ${MAX_CAPTIONS} of ${cues.length} captions.`
           : `Imported ${cues.length} caption${cues.length === 1 ? '' : 's'}.`,
       );
-      commit({ cues });
     } catch {
-      report('Could not read that captions file.');
+      if (token === importToken) report('Could not read that captions file.');
     }
   });
   add.addEventListener('click', () => {
@@ -125,6 +170,29 @@ export function mountCaptionPanel(
     commit({
       cues: [...current.cues, { start, end: Math.min(duration, start + 2), text: 'Caption' }],
     });
+  });
+  save.addEventListener('click', () => {
+    dropSaved();
+    const refused = list.querySelector<HTMLElement>('[aria-invalid="true"]');
+    if (refused) {
+      report('Correct the caption time marked below, then save again.');
+      refused.focus();
+      return;
+    }
+    let bytes: Uint8Array<ArrayBuffer>;
+    try {
+      bytes = serializeSrt(current.cues);
+    } catch (error) {
+      report(error instanceof Error ? error.message : 'Could not save the captions.');
+      return;
+    }
+    savedUrl = URL.createObjectURL(new Blob([bytes], { type: 'application/x-subrip' }));
+    const download = el('a', 'btn btn-text', 'Download captions');
+    download.href = savedUrl;
+    download.download = SRT_NAME;
+    link.replaceChildren(download);
+    download.click();
+    report(`${SRT_NAME} is ready. If it did not download, choose Download captions.`);
   });
   size.node.addEventListener('change', () =>
     commit({ size: size.node.value as CaptionSettings['size'] }),
@@ -136,54 +204,87 @@ export function mountCaptionPanel(
     commit({ background: background.node.value as CaptionSettings['background'] }),
   );
 
-  function replaceCue(index: number, cue: Caption | null) {
-    commit({
-      cues: cue
-        ? current.cues.map((item, at) => (at === index ? cue : item))
-        : current.cues.filter((_, at) => at !== index),
-    });
-  }
+  const timeRows = mountTimeRows(list, add);
+  let rows: CaptionRow[] = [];
+  let previewPlayable = true;
 
-  function row(cue: Caption, index: number) {
+  function createRow(first: Caption): CaptionRow {
     const node = el('div', 'caption-row');
-    const label = `Caption ${index + 1}`;
-    node.append(el('span', 'caption-row-label', label));
+    const label = el('span', 'caption-row-label');
+    const error = el('p', 'setting-reason trim-error');
+    error.hidden = true;
+    node.append(label);
+    const replace = (next: Caption | null) => {
+      const at = current.cues.findIndex((cue) => cueKey(cue) === cueKey(row.cue));
+      if (at < 0) return;
+      if (next) row.cue = next;
+      commit({ cues: current.cues.flatMap((cue, i) => (i !== at ? [cue] : next ? [next] : [])) });
+    };
+    const fields = {} as Record<'start' | 'end', TimeField>;
     for (const side of ['start', 'end'] as const) {
-      const input = el('input', 'trim-input num');
-      input.type = 'text';
-      const shownTime = formatDuration(cue[side], { tenths: true });
-      input.value = shownTime;
-      input.setAttribute('aria-label', `${label} ${side}`);
-      const apply = () => {
-        // Imported cues keep millisecond times until their field is edited.
-        if (input.value === shownTime) return;
-        const time = parseTimecode(input.value);
-        const next = { ...cue, [side]: time };
-        if (time === null || time > duration || next.end <= next.start) {
-          input.setAttribute('aria-invalid', 'true');
-          return;
-        }
-        replaceCue(index, next);
-      };
-      input.addEventListener('change', apply);
-      input.addEventListener('input', () => input.removeAttribute('aria-invalid'));
-      node.append(el('span', 'trim-label', side === 'start' ? 'Start' : 'End'), input);
+      const field = timeField(
+        error,
+        (time) => {
+          const next = { ...row.cue, [side]: time };
+          if (time === null || time > duration || next.end <= next.start) {
+            field.refuse('Enter a time within the video, with End after Start.');
+            return;
+          }
+          field.set(time);
+          replace(next);
+        },
+        timeRows.later,
+      );
+      node.append(el('span', 'trim-label', side === 'start' ? 'Start' : 'End'), field.input);
+      fields[side] = field;
     }
     const text = el('textarea', 'caption-text');
     text.rows = 2;
     text.maxLength = 500;
-    text.value = cue.text;
-    text.setAttribute('aria-label', `${label} text`);
-    text.addEventListener('change', () => {
-      if (text.value.trim()) replaceCue(index, { ...cue, text: text.value });
-      else replaceCue(index, null);
-    });
+    text.value = first.text;
+    text.addEventListener('change', () =>
+      replace(text.value.trim() ? { ...row.cue, text: text.value } : null),
+    );
+    const go = el('button', 'btn btn-cue', 'Go to start');
+    go.type = 'button';
+    go.addEventListener('click', () => onJump(row.cue.start));
     const remove = el('button', 'btn btn-cue', 'Remove');
     remove.type = 'button';
-    remove.setAttribute('aria-label', `Remove ${label.toLowerCase()}`);
-    remove.addEventListener('click', () => replaceCue(index, null));
-    node.append(text, remove);
-    return node;
+    remove.addEventListener('click', () => replace(null));
+    node.append(error, text, go, remove);
+    const row: CaptionRow = {
+      node,
+      cue: first,
+      show(index) {
+        const name = `Caption ${index + 1}`;
+        label.textContent = name;
+        for (const side of ['start', 'end'] as const) {
+          fields[side].input.setAttribute('aria-label', `${name} ${side}`);
+          fields[side].update(row.cue[side]);
+        }
+        text.setAttribute('aria-label', `${name} text`);
+        go.setAttribute('aria-label', `Go to start of caption ${index + 1}`);
+        const past = row.cue.start >= duration;
+        go.disabled = !previewPlayable || past;
+        go.title = past
+          ? 'This caption starts after the video ends'
+          : 'Pause the preview at the start of this caption';
+        remove.setAttribute('aria-label', `Remove caption ${index + 1}`);
+      },
+    };
+    return row;
+  }
+
+  function renderRows(): void {
+    // Rows follow their caption when times sort them elsewhere, so focus and clicks stay on it.
+    const spare = new Map<string, CaptionRow[]>();
+    for (const row of rows) {
+      const key = cueKey(row.cue);
+      spare.set(key, [...(spare.get(key) ?? []), row]);
+    }
+    rows = current.cues.map((cue) => spare.get(cueKey(cue))?.shift() ?? createRow(cue));
+    rows.forEach((row, index) => row.show(index));
+    timeRows.place(rows.map((row) => row.node));
   }
 
   return {
@@ -203,7 +304,21 @@ export function mountCaptionPanel(
       const key = JSON.stringify(current.cues);
       if (key === shown) return;
       shown = key;
-      list.replaceChildren(...current.cues.map(row));
+      saveGroup.hidden = !count;
+      dropSaved();
+      timeRows.later(renderRows);
+    },
+    setPreviewPlayable(value: boolean) {
+      previewPlayable = value;
+      timeRows.later(renderRows);
+    },
+    /** Drops a captions file still being read. */
+    cancelImport() {
+      importToken++;
+    },
+    destroy() {
+      importToken++;
+      dropSaved();
     },
   };
 }

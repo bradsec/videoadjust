@@ -6,6 +6,7 @@ import {
   hasCaptions,
   normalizeCaptions,
   parseSubtitles,
+  serializeSrt,
 } from '../../src/core/captions';
 
 describe('parseSubtitles', () => {
@@ -33,6 +34,16 @@ describe('parseSubtitles', () => {
         'garbage\n\n00:00:05,000 --> 00:00:04,000\nBackwards\n\n00:00:06,000 --> x\nBad',
       ),
     ).toEqual([]);
+  });
+
+  it('splits cues whose separator line holds only spaces', () => {
+    const srt = '1\n00:00:01,000 --> 00:00:02,000\nOne\n \n2\n00:00:03,000 --> 00:00:04,000\nTwo\n';
+    expect(parseSubtitles(srt).map((cue) => cue.text)).toEqual(['One', 'Two']);
+  });
+
+  it('removes SRT position codes but keeps other braces', () => {
+    const srt = '1\n00:00:01,000 --> 00:00:02,000\n{\\an8}{\\pos(10,20)}Top {line}\n';
+    expect(parseSubtitles(srt)[0]!.text).toBe('Top {line}');
   });
 
   it('strips a byte order mark', () => {
@@ -110,5 +121,47 @@ describe('subtitle character references', () => {
   it('decodes WebVTT escapes in cue text', () => {
     const vtt = 'WEBVTT\n\n00:00.000 --> 00:01.000\nTom &amp; Jerry &lt;3\n';
     expect(parseSubtitles(vtt)[0]!.text).toBe('Tom & Jerry <3');
+  });
+});
+
+describe('serializeSrt', () => {
+  const decode = (bytes: Uint8Array) => new TextDecoder('utf-8', { ignoreBOM: true }).decode(bytes);
+
+  it('writes numbered CRLF blocks and carries rounded milliseconds into the hour', () => {
+    const bytes = serializeSrt([
+      { start: 1.543, end: 2, text: 'One\nTwo' },
+      { start: 3599.9996, end: 3601.25, text: 'Hour' },
+    ]);
+    expect(decode(bytes)).toBe(
+      '1\r\n00:00:01,543 --> 00:00:02,000\r\nOne\r\nTwo\r\n\r\n' +
+        '2\r\n01:00:00,000 --> 01:00:01,250\r\nHour\r\n',
+    );
+  });
+
+  it('reads back Unicode, markup characters, position codes and overlapping cues', () => {
+    const cues = [
+      { start: 0, end: 4, text: 'Caf\u00e9 \u5b57\u5e55 \u{1f600}' },
+      { start: 1, end: 3, text: 'if a < b && c > d --> <i>x</i>' },
+      { start: 1, end: 2, text: '&amp; {\\an8} {x}\n2\nend' },
+    ];
+    expect(parseSubtitles(decode(serializeSrt(cues)))).toEqual(cues);
+  });
+
+  it('refuses text and times that SRT cannot hold', () => {
+    const cue = { start: 1, end: 2, text: 'ok' };
+    for (const text of ['a\n\nb', 'a\n \nb', 'end\n', ' start'])
+      expect(() => serializeSrt([cue, { ...cue, text }])).toThrow(/^Caption 2 .*blank lines/);
+    expect(() => serializeSrt([{ start: 1, end: 1.0002, text: 'short' }])).toThrow(
+      /^Caption 1 .*millisecond/,
+    );
+  });
+
+  it('refuses a file over the import limit instead of shortening it', () => {
+    const cues = Array.from({ length: 2000 }, (_, i) => ({
+      start: i,
+      end: i + 1,
+      text: '&'.repeat(500),
+    }));
+    expect(() => serializeSrt(cues)).toThrow(/2 MB/);
   });
 });

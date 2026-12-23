@@ -14,6 +14,7 @@ export function createOverlayLoader(getState: () => AppState, setState: (next: A
     if (state.kind !== 'prepare') return;
     const input = state.input;
     const token = ++imageToken;
+    const wasEnabled = state.settings.overlays?.image.enabled;
     try {
       const image = await decodeOverlayImage(
         file,
@@ -33,7 +34,8 @@ export function createOverlayLoader(getState: () => AppState, setState: (next: A
         return;
       }
       const overlays = normalizeOverlays(state.settings.overlays);
-      overlays.image.enabled = true;
+      // Turning the overlay off while the image decodes keeps it off.
+      if (!wasEnabled) overlays.image.enabled = true;
       setState({
         ...state,
         overlayAssets: { image },
