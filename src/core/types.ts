@@ -37,6 +37,8 @@ export interface SourceInfo {
     sampleRate: number;
     bitrate: number | null;
   };
+  /** Audio tracks besides the primary one, which a video export keeps. Absent when there are none. */
+  otherAudio?: { codec: string | null; decodable: boolean; bitrate: number | null }[];
 }
 
 export interface Capabilities {
@@ -57,6 +59,8 @@ export interface Settings {
   passthrough: boolean;
   /** Decimal megabytes; absent or null disables the target. */
   targetSizeMB?: number | null;
+  /** The user's own choices, kept while a target size lowers `video` and `audio`. */
+  targetBase?: Pick<Settings, 'video' | 'audio' | 'passthrough'>;
   /** Additional video budget reduction after an oversized export. */
   targetRetryScale?: number;
   trim: { start: number; end: number };

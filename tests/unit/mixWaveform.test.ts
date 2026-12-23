@@ -30,6 +30,15 @@ describe('audio mix waveform', () => {
     expect(addedWaveformTime(12, trim, 0, 0, true)).toBeNull();
   });
 
+  it('continues added audio through cuts, as playback and export do', () => {
+    const trim = { start: 0, end: 10 };
+    const cuts = [{ start: 2, end: 5 }];
+    expect(addedWaveformTime(1, trim, 0, 60, false, cuts)).toBe(1);
+    expect(addedWaveformTime(3, trim, 0, 60, false, cuts)).toBeNull();
+    expect(addedWaveformTime(6, trim, 0, 60, false, cuts)).toBe(3);
+    expect(addedWaveformTime(6, trim, 0, 2, true, cuts)).toBe(1);
+  });
+
   it('preserves narrow peaks when several bins fit in one pixel, including loop boundaries', () => {
     const peaks = new Float32Array([0.8, 0.1, 0.2, 0.9]);
     expect(waveformRangePeak(peaks, 4, 0, 3)).toBeCloseTo(0.8);

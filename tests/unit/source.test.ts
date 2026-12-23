@@ -4,6 +4,7 @@ import { deriveVideoDiagnostics, readSource, UnsupportedSourceError } from '../.
 const mock = vi.hoisted(() => ({
   video: null as null | Record<string, unknown>,
   audio: null as null | Record<string, unknown>,
+  otherAudio: [] as Record<string, unknown>[],
   dispose: vi.fn(),
 }));
 
@@ -13,6 +14,7 @@ vi.mock('mediabunny', async (importOriginal) => ({
     dispose = mock.dispose;
     getPrimaryVideoTrack = async () => mock.video;
     getPrimaryAudioTrack = async () => mock.audio;
+    getAudioTracks = async () => [...mock.otherAudio, ...(mock.audio ? [mock.audio] : [])];
     getMimeType = async () => 'video/mp4';
     computeDuration = async () => 3;
   },
@@ -29,6 +31,7 @@ const audio = () => ({
 beforeEach(() => {
   mock.video = null;
   mock.audio = null;
+  mock.otherAudio = [];
   mock.dispose.mockClear();
 });
 
@@ -116,5 +119,14 @@ describe('readSource', () => {
     const result = await readSource(new File([], 'voice.m4a'));
     expect(result.info.video).toBeNull();
     expect(result.info.audio?.codec).toBe('aac');
+  });
+
+  it('describes the audio tracks besides the primary one', async () => {
+    mock.audio = audio();
+    expect((await readSource(new File([], 'one.m4a'))).info.otherAudio).toBeUndefined();
+    mock.otherAudio = [{ ...audio(), getCodec: async () => 'dts', canDecode: async () => false }];
+    const { info } = await readSource(new File([], 'two.mkv'));
+    expect(info.audio?.codec).toBe('aac');
+    expect(info.otherAudio).toEqual([{ codec: 'dts', decodable: false, bitrate: 128_000 }]);
   });
 });

@@ -1,5 +1,5 @@
 import { targetVideoBitrate } from './autoSettings';
-import { CONTAINER_OVERHEAD, estimateBytes } from './estimate';
+import { CONTAINER_OVERHEAD, estimateBytes, otherAudioBitrate } from './estimate';
 import type { AutoResult, Settings, SourceInfo } from './types';
 import { outputSize } from './videoGeometry';
 import { keptDuration } from './cuts';
@@ -37,17 +37,24 @@ export function applyTargetSize(s: Settings, auto: AutoResult, source: SourceInf
   const seconds = Math.max(0.1, keptDuration(s.trim, s.cuts));
   const budget = (target * 1e6 * 8 * TARGET_SIZE_SAFETY) / seconds / CONTAINER_OVERHEAD;
   let video = { ...s.video };
+  const others = source.otherAudio ?? [];
+  const audioRate = (audio: Settings['audio']) =>
+    audio ? audio.bitrate + otherAudioBitrate({ ...s, passthrough: false, audio }, others) : 0;
   let audio = s.audio;
-  for (const bitrate of [96_000, 64_000]) {
-    if (audio && budget - audio.bitrate < floor(video) && audio.bitrate > bitrate)
-      audio = { ...audio, bitrate, copy: false };
+  // Copying names only a codec, so a track in another codec would be encoded at an unknown bitrate.
+  if (audio?.copy && others.some((track) => track.codec !== s.audio?.codec))
+    audio = { ...audio, copy: false };
+  for (const bitrate of audio ? [audio.bitrate, 96_000, 64_000] : []) {
+    const lower: Settings['audio'] = audio && { ...audio, bitrate, copy: false };
+    if (budget - audioRate(audio) < floor(video) && audioRate(lower) < audioRate(audio))
+      audio = lower;
   }
   const scale = Number.isFinite(s.targetRetryScale)
     ? Math.max(0.000001, Math.min(1, s.targetRetryScale!))
     : 1;
   const bitrate = Math.max(
     1,
-    Math.floor(Math.min(budget - (audio?.bitrate ?? 0), source.video.bitrate ?? Infinity) * scale),
+    Math.floor(Math.min(budget - audioRate(audio), source.video.bitrate ?? Infinity) * scale),
   );
   for (const edge of [...auto.sizeSteps].sort((a, b) => b - a)) {
     if (bitrate >= floor(video)) break;

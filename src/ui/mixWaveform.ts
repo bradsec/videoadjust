@@ -16,6 +16,7 @@ import {
 import { el } from './dom';
 import type { Trim } from './trimBar';
 import { keptDuration, normalizeCuts, sourceToOutput, type Cut } from '../core/cuts';
+import { addedAudioTime } from './previewAudio';
 import { computePeaks } from './waveform';
 import '../styles/audioMix.css';
 
@@ -39,11 +40,9 @@ export function addedWaveformTime(
   offset: number,
   duration: number,
   loop: boolean,
+  cuts?: Cut[],
 ): number | null {
-  const time = sourceTime - trim.start - offset;
-  if (sourceTime >= trim.end || time < 0 || duration <= 0 || (!loop && time >= duration))
-    return null;
-  return loop ? time % duration : time;
+  return addedAudioTime(sourceTime, trim, { offset, loop }, duration, cuts);
 }
 
 export function waveformRangePeak(
@@ -247,19 +246,21 @@ export function mountMixWaveform(
                 added?.offset ?? 0,
                 duration,
                 added?.loop ?? false,
+                value.cuts,
               )
             : sourceTime;
           if (time === null) continue;
-          const from =
-            (x / width) * sourceDuration - (isAdded ? trim.start + (added?.offset ?? 0) : 0);
-          const to = from + sourceDuration / width;
+          const outputTime = sourceToOutput(sourceTime, trim, value.cuts);
+          const addedTime = (outputTime ?? 0) - (added?.offset ?? 0);
+          const halfPixel = sourceDuration / width / 2;
+          const from = (isAdded ? addedTime : sourceTime) - halfPixel;
+          const to = from + 2 * halfPixel;
           const peak = waveformRangePeak(
             peaks,
             duration,
             Math.max(0, from),
             isAdded && added?.loop ? to : Math.min(duration, to),
           );
-          const outputTime = sourceToOutput(sourceTime, trim, value.cuts);
           const inTrim = outputTime !== null;
           const scaled = inTrim
             ? scaledWaveformPeak(peak, volumeDb, master, outputTime ?? 0, span, normalizationDb)
@@ -276,11 +277,11 @@ export function mountMixWaveform(
                 added?.offset ?? 0,
                 otherDuration,
                 added?.loop ?? false,
+                value.cuts,
               );
           if (inTrim && otherIncluded && otherPeaks && otherTime !== null) {
-            const otherFrom =
-              (x / width) * sourceDuration - (isAdded ? 0 : trim.start + (added?.offset ?? 0));
-            const otherTo = otherFrom + sourceDuration / width;
+            const otherFrom = (isAdded ? sourceTime : addedTime) - halfPixel;
+            const otherTo = otherFrom + 2 * halfPixel;
             const otherPeak = waveformRangePeak(
               otherPeaks,
               otherDuration,

@@ -138,6 +138,57 @@ describe('target size budget', () => {
     expect(cut.video!.bitrate).toBe(Math.floor(((8_000_000 * 8) / 15 / 1.01) * 0.92 - 128_000));
   });
 
+  describe('with more than one audio track', () => {
+    const track = { codec: 'aac', decodable: true, bitrate: 128_000 };
+    const multi = (...otherAudio: NonNullable<SourceInfo['otherAudio']>): SourceInfo => ({
+      ...source,
+      otherAudio,
+    });
+    const encoded: Settings = { ...base, audio: { ...base.audio!, copy: false } };
+
+    it('budgets for every track it encodes, but not ones it cannot decode', () => {
+      const undecodable = { codec: 'dts', decodable: false, bitrate: 1_500_000 };
+      const result = applyTargetSize(encoded, auto, multi(track, track, undecodable));
+      const one = apply(encoded).video!.bitrate;
+      expect(result.video!.bitrate).toBe(one - 2 * 128_000);
+      expect(estimateBytes(result, multi(track, track)).mid).toBeLessThanOrEqual(8e6 * 0.92);
+    });
+
+    it('budgets copied tracks at their own bitrate', () => {
+      const copied = { ...base, audio: { ...base.audio!, copy: true } };
+      const result = applyTargetSize(copied, auto, multi({ ...track, bitrate: 320_000 }));
+      expect(result.audio!.copy).toBe(true);
+      expect(result.video!.bitrate).toBe(apply(copied).video!.bitrate - 320_000);
+    });
+
+    it('encodes instead of copying when that is needed to know or lower the audio size', () => {
+      const copied = { ...base, audio: { ...base.audio!, bitrate: 64_000, copy: true } };
+      const mixedCodecs = applyTargetSize(copied, auto, multi({ ...track, codec: 'opus' }));
+      expect(mixedCodecs.audio!.copy).toBe(false);
+      const tight = { ...copied, targetSizeMB: targetForBudget(floor1080 + 130_000) };
+      const lowered = applyTargetSize(tight, auto, multi({ ...track, bitrate: 320_000 }));
+      expect(lowered.audio).toMatchObject({ bitrate: 64_000, copy: false });
+      expect(lowered.video).toMatchObject({ width: 1920, height: 1080 });
+    });
+
+    it('budgets for one track when a mix or cut merges the audio', () => {
+      const cuts = [{ start: 5, end: 10 }];
+      const mix = { original: { include: true, volumeDb: -6 } };
+      for (const settings of [
+        { ...encoded, cuts },
+        { ...encoded, mix },
+      ])
+        expect(applyTargetSize(settings, auto, multi(track)).video).toEqual(apply(settings).video);
+    });
+
+    it('counts every track when deciding whether a copy is already under the target', () => {
+      const settings = { ...base, passthrough: true, trim: { start: 0, end: 1 }, targetSizeMB: 3 };
+      expect(applyTargetSize(settings, auto, multi(track)).passthrough).toBe(true);
+      const large = multi({ ...track, bitrate: 4_000_000 });
+      expect(applyTargetSize(settings, auto, large).passthrough).toBe(false);
+    });
+  });
+
   it('keeps an already-under-target trimmed copy without re-encoding', () => {
     const settings = { ...base, passthrough: true, trim: { start: 0, end: 1 } };
     expect(apply(settings)).toEqual(settings);

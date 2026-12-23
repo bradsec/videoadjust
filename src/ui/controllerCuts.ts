@@ -1,6 +1,11 @@
 import { boundCuts, normalizeCuts, type CutSettings } from '../core/cuts';
-import type { AppState } from './controllerTypes';
-import { unlessMemoryConfirm, validateSettings } from './controllerSettings';
+import type { AppState, Notice } from './controllerTypes';
+import { validateSettings } from './controllerSettings';
+
+/** A memory confirm was asked for one estimate; a change to trim or settings voids it. */
+export function unlessMemoryConfirm(notice: Notice | undefined): Notice | undefined {
+  return notice?.confirm === 'memory' ? undefined : notice;
+}
 
 export function withCuts(state: Extract<AppState, { kind: 'prepare' }>, value: CutSettings) {
   const cuts = boundCuts(value.cuts, state.source.durationSec);

@@ -72,6 +72,12 @@ export function createExportFlow(
     exportToken++;
   }
 
+  /** `from` with a preview copy that finished while the export awaited its save picker. */
+  function withPreviewCopy(from: Loaded): Loaded {
+    const state = getState();
+    return state.kind === 'prepare' ? { ...from, previewProxyUrl: state.previewProxyUrl } : from;
+  }
+
   async function startExport(
     prep: Extract<AppState, { kind: 'prepare' }>,
     confirmed: boolean,
@@ -105,7 +111,7 @@ export function createExportFlow(
       return;
     }
     const token = ++exportToken;
-    const base: Loaded = prep;
+    let base: Loaded = prep;
     setState({ ...prep, notice: undefined, exporting: true });
     const blocked = await spec.preflight();
     if (token !== exportToken) return;
@@ -149,6 +155,7 @@ export function createExportFlow(
       void sink.abort();
       return;
     }
+    base = withPreviewCopy(base);
 
     let bytes = 0;
     const startedAt = Date.now();
@@ -248,7 +255,7 @@ export function createExportFlow(
       ? { kind: 'file-stream' }
       : { kind: 'memory', warn: false };
     const token = ++exportToken;
-    const base: Loaded = prep;
+    let base: Loaded = prep;
     setState({ ...prep, notice: undefined, exporting: true });
     let sink;
     try {
@@ -271,6 +278,7 @@ export function createExportFlow(
       void sink.abort();
       return;
     }
+    base = withPreviewCopy(base);
     const controller = new AbortController();
     cancelExport = () => {
       controller.abort();

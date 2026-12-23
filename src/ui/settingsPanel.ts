@@ -132,7 +132,8 @@ export function mountSettings(
     opts.onChange({ ...next, targetRetryScale: undefined });
   }
   function changeTransform(transform: NonNullable<Settings['transform']>): void {
-    const video = value.video;
+    // A target size may have lowered the shown size; keep the chosen one.
+    const video = value.targetBase?.video ?? value.video;
     const source = opts.source.video;
     if (!video || !source) return;
     const previous = value.transform ?? {
