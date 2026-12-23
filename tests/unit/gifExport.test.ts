@@ -153,6 +153,13 @@ describe('GIF frames', () => {
     expect(gifFramePlan(trim, 2, 'boomerang', cuts).timestamps).toEqual([0, 0.5, 2, 2.5, 2, 0.5]);
   });
 
+  it('samples the first kept frame at a join despite rounding', () => {
+    // 0.8 - 0.2 is a hair above 6 / 10, which used to land on the first removed frame.
+    const plan = gifFramePlan({ start: 0.2, end: 3 }, 10, 'forever', [{ start: 0.8, end: 1.5 }]);
+    expect(plan.timestamps[5]).toBeCloseTo(0.7, 6);
+    expect(plan.timestamps[6]).toBeCloseTo(1.5, 6);
+  });
+
   it('plays boomerang frames forward and backward without repeating endpoints', () => {
     const trim = { start: 0.25, end: 1.25 };
     const plan = gifFramePlan(trim, 5, 'boomerang');

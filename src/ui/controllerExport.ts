@@ -31,7 +31,7 @@ import type { AppDeps, AppState, Loaded, Notice } from './controllerTypes';
 
 const isAbortError = (err: unknown) => err instanceof DOMException && err.name === 'AbortError';
 export const PARTIAL_FILE =
-  'A partial file may remain at the location you chose. You can delete it.';
+  'A new file may be left empty. An existing file you chose keeps its contents.';
 
 /** What differs between the Shrink and audio exports; startExport runs the rest for both. */
 interface ExportSpec {
@@ -178,7 +178,6 @@ export function createExportFlow(
         },
       });
       cancelExport = () => {
-        // The abort has to land before Mediabunny closes the stream, or the partial file is committed.
         void sink.abort();
         void job.cancel();
       };

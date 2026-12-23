@@ -1,8 +1,12 @@
 import { AUDIO_FORMATS, type AudioExtractSettings } from '../core/audioExtract';
 import { hasAudioProcessing } from '../core/audioProcess';
 import { hasAudioMix } from '../core/audioMix';
-import { keptDuration } from '../core/cuts';
+import { keptDuration, normalizeCuts } from '../core/cuts';
 import type { Settings, SourceInfo } from '../core/types';
+
+/** Mixing and cuts both run through the mixer, which always writes 48 kHz. */
+const isMixed = (s: Pick<Settings, 'mix' | 'cuts' | 'trim'>) =>
+  hasAudioMix(s.mix) || normalizeCuts(s.cuts, s.trim).length > 0;
 
 /** What the result shows for a file-stream output, where no Blob exists to read back. */
 export function describeWritten(
@@ -38,13 +42,13 @@ export function describeWritten(
       ? source.audio &&
         (settings.passthrough || a.copy) &&
         !hasAudioProcessing(settings.audioProcessing) &&
-        !hasAudioMix(settings.mix)
+        !isMixed(settings)
         ? source.audio
         : {
             codec: a.codec,
             decodable: true,
             channels: a.channels,
-            sampleRate: hasAudioMix(settings.mix) ? 48000 : (source.audio?.sampleRate ?? 48000),
+            sampleRate: isMixed(settings) ? 48000 : (source.audio?.sampleRate ?? 48000),
             bitrate: a.bitrate,
           }
       : null,
@@ -58,6 +62,7 @@ export function describeAudioWritten(
   s: AudioExtractSettings,
   source: SourceInfo,
 ): SourceInfo {
+  const sampleRate = isMixed(s) ? 48000 : (source.audio?.sampleRate ?? 48000);
   return {
     name,
     sizeBytes: bytes,
@@ -72,9 +77,9 @@ export function describeAudioWritten(
             codec: s.format === 'mp3' ? 'mp3' : s.format === 'wav' ? 'pcm-s16' : 'aac',
             decodable: true,
             channels: s.channels,
-            sampleRate: source.audio.sampleRate,
+            sampleRate,
             // WAV ignores the bitrate setting; 16-bit PCM runs at a fixed rate.
-            bitrate: s.format === 'wav' ? source.audio.sampleRate * s.channels * 16 : s.bitrate,
+            bitrate: s.format === 'wav' ? sampleRate * s.channels * 16 : s.bitrate,
           }),
   };
 }

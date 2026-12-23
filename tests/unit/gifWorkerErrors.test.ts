@@ -66,7 +66,9 @@ it('returns GIF bytes with one visible-warning flag after a style failure', asyn
       bitrate: 1000,
     },
   };
-  const input = { getPrimaryVideoTrack: async () => ({}) } as unknown as Input;
+  const input = {
+    getPrimaryVideoTrack: async () => ({ getFirstTimestamp: async () => 0 }),
+  } as unknown as Input;
   expect(
     await exportGif(
       input,
@@ -127,7 +129,9 @@ it.each(['before the first frame', 'while sending a frame'])(
       },
       audio: null,
     };
-    const input = { getPrimaryVideoTrack: async () => ({}) } as unknown as Input;
+    const input = {
+      getPrimaryVideoTrack: async () => ({ getFirstTimestamp: async () => 0 }),
+    } as unknown as Input;
     const abort = new AbortController();
     const result = exportGif(
       input,

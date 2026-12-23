@@ -37,6 +37,26 @@ test('encodes a cropped GIF with the requested size, frames, and centre colour',
   }
 });
 
+test('encodes a GIF when the video starts after the trim start', async ({ page }) => {
+  await page.goto('/e2e/harness.html');
+  await page.setInputFiles(
+    '#file',
+    new URL('../tests/fixtures/late-video.mp4', import.meta.url).pathname,
+  );
+  const settings: GifSettings = {
+    trim: { start: 0, end: 1 },
+    size: 160,
+    fps: 10,
+    loop: 'forever',
+    colors: 64,
+    compression: 'quality',
+  };
+  const result = ok(await page.evaluate((value) => window.vrHarness.exportGif(value), settings));
+  expect(result.frames).toBe(10);
+  // The first frame of the video stands in until it starts, not a blank picture.
+  expect(Math.max(...result.pixelSamples.flat())).toBeGreaterThan(100);
+});
+
 test('encodes a boomerang GIF with forward and reverse frames', async ({ page }) => {
   await page.goto('/e2e/harness.html');
   await page.setInputFiles('#file', fixture);

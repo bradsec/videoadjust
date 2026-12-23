@@ -272,7 +272,8 @@ export function renderPrepare(
       const frameSettings = { ...current.settings, output, timestamp };
       const [sink, blob] = await Promise.all([
         pendingSink,
-        current.previewProxyUrl
+        // A preview copy, finished or still streaming, is smaller than the original.
+        video.src !== url
           ? exportOriginalFrame(
               current.input,
               source,

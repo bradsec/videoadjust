@@ -73,3 +73,19 @@ ff -f lavfi -i testsrc2=size=640x360:rate=30 -f lavfi -i sine=frequency=440:samp
 ff -f lavfi -i "color=black:s=640x360:r=30:d=4,format=gray" \
   -vf "geq=lum='255*mod(floor(N/pow(2\,floor(X*10/W)))\,2)*lt(Y\,H/2)+128*gte(Y\,H/2)',format=yuv420p" \
   -an -c:v libx264 -preset veryfast -crf 18 -g 30 "$out/counter-30fps-ms.mkv"
+
+# The same counter at 29.97 fps. Whole-millisecond timestamps never line up with the frame times.
+ff -f lavfi -i "color=black:s=640x360:r=30000/1001:d=4,format=gray" \
+  -vf "geq=lum='255*mod(floor(N/pow(2\,floor(X*10/W)))\,2)*lt(Y\,H/2)+128*gte(Y\,H/2)',format=yuv420p" \
+  -an -c:v libx264 -preset veryfast -crf 18 -g 30 "$out/counter-2997fps-ms.mkv"
+
+# Variable frame rate: red to 2 s, one green frame held from 2 to 7 s, blue to 10 s.
+ff -f lavfi -i color=red:s=320x180:r=10:d=2 -f lavfi -i color=lime:s=320x180:r=10:d=5 \
+  -f lavfi -i color=blue:s=320x180:r=10:d=3 \
+  -filter_complex "[0][1][2]concat=n=3,select='not(between(t,2.05,6.95))'" \
+  -fps_mode vfr -an -c:v libx264 -preset veryfast -pix_fmt yuv420p "$out/held-frame.mp4"
+
+# Video that starts 0.3 s after the audio.
+ff -f lavfi -i sine=d=2 -itsoffset 0.3 -f lavfi -i testsrc=s=320x180:r=30:d=1.7 \
+  -map 1:v -map 0:a -c:v libx264 -preset veryfast -b:v 200k -pix_fmt yuv420p -c:a aac -b:a 64k \
+  "$out/late-video.mp4"

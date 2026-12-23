@@ -794,7 +794,7 @@ describe('export flow', () => {
     expect(t.input.dispose).not.toHaveBeenCalled();
   });
 
-  it('aborts a file-stream sink on cancel and says a partial file may remain', async () => {
+  it('aborts a file-stream sink on cancel and says a new file may be left empty', async () => {
     const t = exportSetup({ fileStreamSave: true });
     t.ctl.dispatch({ type: 'export' });
     await flush();
@@ -809,7 +809,7 @@ describe('export flow', () => {
     await flush();
     expect(t.ctl.getState()).toMatchObject({
       kind: 'prepare',
-      notice: { message: expect.stringContaining('partial file may remain') },
+      notice: { message: expect.stringContaining('may be left empty') },
     });
   });
 
@@ -827,7 +827,7 @@ describe('export flow', () => {
     expect(job).toBe(args.job);
   });
 
-  it('an invalid conversion stops before the save picker opens and names no partial file', async () => {
+  it('an invalid conversion stops before the save picker opens and mentions no leftover file', async () => {
     const t = exportSetup({
       fileStreamSave: true,
       checkConversion: async () => {
@@ -848,7 +848,7 @@ describe('export flow', () => {
         message: expect.stringContaining('audio track: undecodable_source_codec'),
       },
     });
-    expect(notice?.message).not.toContain('partial file');
+    expect(notice?.message).not.toContain('left empty');
   });
 
   it('an unexpected conversion-check failure still runs the export', async () => {
@@ -877,7 +877,7 @@ describe('export flow', () => {
       notice: {
         tone: 'error',
         title: 'This video cannot be exported with these settings',
-        message: expect.stringContaining('partial file may remain'),
+        message: expect.stringContaining('may be left empty'),
       },
     });
   });
