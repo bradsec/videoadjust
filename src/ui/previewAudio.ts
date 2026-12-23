@@ -34,7 +34,6 @@ export type PreviewAudioTarget = {
   channels: number;
 } | null;
 
-/** Linear gain the preview applies at source time `time`, matching export processing. */
 /** Original-audio level for the cut fade at a source time; silent inside a fading cut. */
 export function previewCutLevel(target: NonNullable<PreviewAudioTarget>, time: number): number {
   const fade = normalizeCutFade(target.cutFade);
@@ -43,6 +42,7 @@ export function previewCutLevel(target: NonNullable<PreviewAudioTarget>, time: n
   return createJoinFade(target.trim, target.cuts, fade)(output);
 }
 
+/** Linear gain the preview applies at source time `time`, matching export processing. */
 export function previewGain(
   target: PreviewAudioTarget,
   normalizationDb: number,

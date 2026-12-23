@@ -26,7 +26,7 @@ import type {
 import { formatBitrate } from './format';
 import { clampTrim } from './trimBar';
 import { boundCuts, normalizeCutFade, normalizeCuts } from '../core/cuts';
-import type { AppState, Loaded } from './controllerTypes';
+import type { AppState, Loaded, Notice } from './controllerTypes';
 
 const CODEC_LABELS: Record<string, string> = {
   avc: 'H.264',
@@ -122,7 +122,7 @@ export function smallerSettings(
 /** Count all tools, including settings on tabs that are not currently visible. */
 export function allSettingsChangeCount(state: Loaded & { addingAudio?: boolean }): number {
   const { settings, auto, caps, source, audioSettings, gifSettings, gifAuto } = state;
-  const audioAuto = autoAudioExtract(source, caps);
+  const audioAuto = autoAudioExtract(source);
   const audioChanges =
     audioSettings && audioAuto
       ? audioExtractChangeCount(
@@ -398,7 +398,6 @@ export function validateSettings(
   );
 }
 
-/** Compare the effective values shown by the controls, after applying the same limits to both sides. */
 // Trim and the edit sections (audio, colour, style, overlays) count in their own places.
 function editChangeCount(current: Settings, auto: AutoResult): number {
   const hasCuts = normalizeCuts(current.cuts, current.trim).length > 0;
@@ -432,6 +431,7 @@ export function outputChangeCount(
   );
 }
 
+/** Compare the effective values shown by the controls, after applying the same limits to both sides. */
 export function settingsChangeCount(
   value: Settings,
   auto: AutoResult,
@@ -522,4 +522,9 @@ export function smallerFor(from: Loaded): { loaded: Loaded; note: string } | nul
       note: next.note,
     }
   );
+}
+
+/** A memory confirm was asked for one estimate; a change to trim or settings voids it. */
+export function unlessMemoryConfirm(notice: Notice | undefined): Notice | undefined {
+  return notice?.confirm === 'memory' ? undefined : notice;
 }

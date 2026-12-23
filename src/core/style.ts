@@ -489,6 +489,8 @@ export function createStyleRenderer(
       for (const item of [prefilter, down, up, styleProgram]) gl.deleteProgram(item);
       if (prepareProgram) gl.deleteProgram(prepareProgram);
       gl.deleteVertexArray(vertexArray);
+      // Browsers cap live contexts and drop the oldest, which would be the live preview.
+      gl.getExtension('WEBGL_lose_context')?.loseContext();
     },
   };
 }

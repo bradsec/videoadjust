@@ -16,6 +16,7 @@ import {
   preserveQuality,
   smallerFor,
   validateSettings,
+  unlessMemoryConfirm,
 } from './controllerSettings';
 import type { AppAction, AppDeps, AppState, Loaded, Notice } from './controllerTypes';
 
@@ -135,7 +136,7 @@ export function createController(
           overlayLoader.cancel();
           addedToken++;
           addedRead?.abort();
-          const audioAuto = autoAudioExtract(state.source, state.caps);
+          const audioAuto = autoAudioExtract(state.source);
           setState({
             ...state,
             settings: { ...state.auto.settings, passthrough: state.auto.alreadyOptimal },
@@ -159,11 +160,11 @@ export function createController(
         }
         return;
       case 'setMix':
-        if (state.kind === 'prepare' && !state.exporting) {
+        if (state.kind === 'prepare') {
           supersedePending();
           const mix = normalizeAudioMix(action.value, state.source.durationSec);
           if (!state.addedAudio) delete mix.added;
-          applyMix(state, mix, state.addedAudio);
+          applyMix({ ...state, exporting: undefined }, mix, state.addedAudio);
         }
         return;
       case 'setAudioProcessing':
@@ -212,7 +213,7 @@ export function createController(
         setState({ kind: 'drop', reading: action.name });
         return;
       case 'loaded': {
-        const audioAuto = autoAudioExtract(action.source, action.caps);
+        const audioAuto = autoAudioExtract(action.source);
         const gifAuto = autoGifSettings(action.source);
         setState({
           kind: 'prepare',
@@ -431,7 +432,7 @@ export function createController(
     const effectiveSource = audioMixSource(from.source, addedAudio);
     const audioAuto =
       (mix.original.include && from.source.audio?.decodable) || (mix.added && addedAudio)
-        ? autoAudioExtract(effectiveSource, from.caps)
+        ? autoAudioExtract(effectiveSource)
         : null;
     const audioSettings = audioAuto
       ? validateAudioExtract(
@@ -493,9 +494,4 @@ export function createController(
   }
 
   return { dispatch, getState: () => state };
-}
-
-/** A memory confirm was asked for one estimate; a change to trim or settings voids it. */
-function unlessMemoryConfirm(notice: Notice | undefined): Notice | undefined {
-  return notice?.confirm === 'memory' ? undefined : notice;
 }

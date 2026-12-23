@@ -136,6 +136,7 @@ export function mountPreviewProxy(
 
   const failed = (error: unknown) => {
     if (destroyed || bypassed) return;
+    console.error('Preview copy failed', error);
     endStream(true);
     actions.hidden = true;
     say(`Preview could not be prepared: ${error instanceof Error ? error.message : String(error)}`);

@@ -17,9 +17,6 @@ interface Mounted {
   destroy(): void;
 }
 
-export * from './controller';
-export { summarySource } from './viewSummaries';
-
 export function createApp(
   root: HTMLElement,
   deps: AppDeps,

@@ -338,11 +338,6 @@ export function mountMixWaveform(
   resize.observe(section);
   video?.addEventListener('timeupdate', draw);
   video?.addEventListener('seeked', draw);
-  const themeChange = new MutationObserver(draw);
-  themeChange.observe(document.documentElement, {
-    attributes: true,
-    attributeFilter: ['class', 'data-theme', 'style'],
-  });
 
   return {
     update(next: WaveformValue): void {
@@ -382,7 +377,6 @@ export function mountMixWaveform(
       addedAbort?.abort();
       if (addedInput) cache.delete(addedInput);
       resize.disconnect();
-      themeChange.disconnect();
       video?.removeEventListener('timeupdate', draw);
       video?.removeEventListener('seeked', draw);
     },

@@ -42,7 +42,7 @@ function caps(aac = true): Capabilities {
 }
 
 function auto(src = source()): AudioExtractSettings {
-  return autoAudioExtract(src, caps())!;
+  return autoAudioExtract(src)!;
 }
 
 describe('audio extract rules', () => {
@@ -148,8 +148,8 @@ describe('audio extract rules', () => {
     expect(audioUnavailable(missing)).toBe('no-audio');
     expect(audioUnavailable(undecodable)).toBe('undecodable');
     expect(audioUnavailable(source())).toBeNull();
-    expect(autoAudioExtract(missing, caps())).toBeNull();
-    expect(autoAudioExtract(undecodable, caps())).toBeNull();
+    expect(autoAudioExtract(missing)).toBeNull();
+    expect(autoAudioExtract(undecodable)).toBeNull();
   });
 
   it('sets auto bitrate from channel count and source bitrate', () => {

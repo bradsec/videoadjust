@@ -144,7 +144,7 @@ export function mountGifPanel(
         'Smaller files reuse more of the previous frame, which can leave faint trails in fast motion.',
       ),
     );
-  // Beside the action, not inside Adjust, so a blocked export always says why.
+  // Beside the action, not inside Output, so a blocked export always says why.
   const warning = el('p', 'export-warning');
   warning.setAttribute('role', 'status');
   warning.tabIndex = -1;

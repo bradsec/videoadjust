@@ -174,7 +174,11 @@ export function processPcm(
   }
 }
 
-function planes(sample: AudioSample, start = 0, end = sample.numberOfFrames): Float32Array[] {
+export function planes(
+  sample: AudioSample,
+  start = 0,
+  end = sample.numberOfFrames,
+): Float32Array[] {
   return Array.from({ length: sample.numberOfChannels }, (_, c) => {
     const data = new Float32Array(end - start);
     sample.copyTo(data, {
@@ -187,8 +191,9 @@ function planes(sample: AudioSample, start = 0, end = sample.numberOfFrames): Fl
   });
 }
 
-// Match Mediabunny 1.62's Web Audio downmix before measuring the selected output channels.
-function downmix(data: Float32Array[], channels: number): Float32Array[] {
+// Match Mediabunny's Web Audio downmix. Other layouts use discrete channels; add speaker
+// matrices when layout metadata is available.
+export function downmix(data: Float32Array[], channels: number): Float32Array[] {
   const n = data.length;
   if (n === channels) return data;
   return Array.from({ length: channels }, (_, c) =>

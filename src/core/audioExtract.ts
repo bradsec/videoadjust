@@ -34,8 +34,7 @@ export function audioUnavailable(src: SourceInfo): AudioUnavailable | null {
   return null;
 }
 
-export function autoAudioExtract(src: SourceInfo, caps: Capabilities): AudioExtractSettings | null {
-  void caps;
+export function autoAudioExtract(src: SourceInfo): AudioExtractSettings | null {
   if (audioUnavailable(src) !== null || !src.audio) return null;
 
   const channels: 1 | 2 = src.audio.channels === 1 ? 1 : 2;

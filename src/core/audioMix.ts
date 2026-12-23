@@ -1,5 +1,7 @@
 import { AudioSample, AudioSampleSink, type Input, type InputAudioTrack } from 'mediabunny';
 import {
+  downmix,
+  planes,
   dbGain,
   LoudnessMeter,
   normalizeAudioProcessing,
@@ -74,32 +76,8 @@ export function mixHasAudio(value: AudioMix | undefined, sourceHasAudio: boolean
 type Pcm = { planes: Float32Array[]; timestamp: number; rate: number; end: number };
 
 function pcm(sample: AudioSample, channels: number): Pcm {
-  const data = Array.from({ length: sample.numberOfChannels }, (_, c) => {
-    const plane = new Float32Array(sample.numberOfFrames);
-    sample.copyTo(plane, { planeIndex: c, format: 'f32-planar' });
-    return plane;
-  });
-  const n = data.length;
-  const planes =
-    n === channels
-      ? data
-      : Array.from({ length: channels }, (_, c) =>
-          Float32Array.from(data[0]!, (_, i) => {
-            const at = (channel: number) => data[channel]?.[i] ?? 0;
-            if (n === 1) return at(0);
-            if (n === 2 && channels === 1) return (at(0) + at(1)) / 2;
-            if (n === 4)
-              return channels === 1 ? (at(0) + at(1) + at(2) + at(3)) / 4 : (at(c) + at(c + 2)) / 2;
-            if (n === 6)
-              return channels === 1
-                ? Math.SQRT1_2 * (at(0) + at(1)) + at(2) + (at(4) + at(5)) / 2
-                : at(c) + Math.SQRT1_2 * (at(2) + at(c + 4));
-            // shortcut: other layouts use discrete channels; add speaker matrices when layout metadata is available.
-            return at(c);
-          }),
-        );
   return {
-    planes,
+    planes: downmix(planes(sample), channels),
     timestamp: sample.timestamp,
     rate: sample.sampleRate,
     end: sample.timestamp + sample.duration,

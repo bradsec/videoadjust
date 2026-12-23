@@ -25,7 +25,6 @@ export function summarySource(s: SourceInfo): string {
   return parts.join(' · ');
 }
 
-/** Why Extract audio is unavailable for this source, or null when it can be chosen. */
 export function previewAudioTarget(state: Of<'prepare'>): PreviewAudioTarget {
   if (state.tool === 'audio')
     return state.audioSettings
@@ -95,6 +94,7 @@ export function theaterToggle(title: string): {
   return { button: theater, destroy: () => touch.removeEventListener('change', onTouchChange) };
 }
 
+/** Why Extract audio is unavailable for this source, or null when it can be chosen. */
 export function audioReason(state: Of<'prepare'>): string | null {
   if (state.audioAuto) return null;
   return audioUnavailable(state.source) === 'undecodable'

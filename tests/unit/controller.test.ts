@@ -1626,6 +1626,21 @@ it('resetAll does not change settings while an export is starting', async () => 
   ctl.dispatch({ type: 'reset' });
 });
 
+it('applies an audio mix change made while an export is starting', async () => {
+  const { ctl, pending } = setup();
+  ctl.dispatch({ type: 'pick', file: fakeFile('clip.mp4') });
+  await flush();
+  pending[0]!.resolve();
+  await flush();
+  ctl.dispatch({ type: 'export' });
+  expect(ctl.getState()).toMatchObject({ kind: 'prepare', exporting: true });
+  ctl.dispatch({ type: 'setMix', value: { original: { include: true, volumeDb: -6 } } });
+  const state = ctl.getState();
+  if (state.kind !== 'prepare') throw new Error('Expected prepare');
+  expect(state.exporting).toBeUndefined();
+  expect(state.settings.mix?.original.volumeDb).toBe(-6);
+});
+
 it('resetAll releases the watermark and ignores a pending watermark decode', async () => {
   const image = { width: 4, height: 4, close: vi.fn() } as unknown as ImageBitmap;
   let finish!: (image: ImageBitmap) => void;

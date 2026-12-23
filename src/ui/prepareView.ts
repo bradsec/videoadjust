@@ -338,7 +338,7 @@ export function renderPrepare(
         { width: state.source.video.displayWidth, height: state.source.video.displayHeight },
         state.source.durationSec,
         () => {
-          styleUnavailable = 'Video styles stopped because the graphics context was lost.';
+          styleUnavailable = 'Video styles stopped because the preview could not be drawn.';
           if (hasStyleEffects(current.settings.style))
             dispatch({
               type: 'setSettings',

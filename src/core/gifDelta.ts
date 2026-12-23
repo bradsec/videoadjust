@@ -6,6 +6,13 @@ export type GifFrame = { index: Uint8Array; palette: GifPalette; transparentInde
 // transparent pixels break the runs LZW compresses well, as measured on noisy footage.
 const FULL_FRAME_SHARE = 0.5;
 
+/** Writes one palette colour at byte offset `at`; a typed-array set per pixel is far slower. */
+export function paint(pixels: Uint8ClampedArray, at: number, colour: GifPalette[number]): void {
+  pixels[at] = colour[0]!;
+  pixels[at + 1] = colour[1]!;
+  pixels[at + 2] = colour[2]!;
+}
+
 /**
  * Returns an encoder that writes each frame after the first as a delta: pixels within
  * `threshold` (per channel) of what the viewer already sees become transparent, so the
@@ -24,7 +31,7 @@ export function createDeltaEncoder(
     const palette = quantize(rgba, colors);
     const index = applyPalette(rgba, palette);
     shown ??= new Uint8ClampedArray(rgba.length);
-    for (let p = 0; p < pixels; p++) shown.set(palette[index[p]!]!, p * 4);
+    for (let p = 0; p < pixels; p++) paint(shown, p * 4, palette[index[p]!]!);
     return { index, palette, transparentIndex: null };
   };
 
@@ -53,7 +60,7 @@ export function createDeltaEncoder(
     const index = new Uint8Array(pixels).fill(transparentIndex);
     changed.forEach((p, i) => {
       index[p] = mapped[i]!;
-      shown!.set(palette[mapped[i]!]!, p * 4);
+      paint(shown!, p * 4, palette[mapped[i]!]!);
     });
     return { index, palette: [...palette, [0, 0, 0]], transparentIndex };
   };

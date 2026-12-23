@@ -1,4 +1,5 @@
 import { applyPalette, quantize } from 'gifenc';
+import { paint } from './gifDelta';
 
 self.onmessage = (
   event: MessageEvent<{
@@ -13,6 +14,6 @@ self.onmessage = (
   // shortcut: delta-frame trails are not simulated; add disposal tracking if previews need them.
   const palette = quantize(rgba, colors);
   const indices = applyPalette(rgba, palette);
-  for (let i = 0; i < indices.length; i++) rgba.set(palette[indices[i]!]!, i * 4);
+  for (let i = 0; i < indices.length; i++) paint(rgba, i * 4, palette[indices[i]!]!);
   self.postMessage({ rgba, width, height, version }, { transfer: [rgba.buffer] });
 };

@@ -178,17 +178,19 @@ export function mountLivePreview(
     );
   }
 
-  function drawStyle(time = video.currentTime): void {
-    if (
+  function styleBlocked(value: NonNullable<typeof settings>): boolean {
+    return (
       !active ||
-      !settings ||
       !processed ||
       (styleFailed &&
-        (hasStyleEffects(settings.style) ||
-          (!settings.colors && (!settings.fit || settings.fit.aspect === 'off')))) ||
-      (paletteFailed && !!settings.colors)
-    )
-      return;
+        (hasStyleEffects(value.style) ||
+          (!value.colors && (!value.fit || value.fit.aspect === 'off')))) ||
+      (paletteFailed && !!value.colors)
+    );
+  }
+
+  function drawStyle(time = video.currentTime): void {
+    if (!settings || styleBlocked(settings)) return;
     if (video.readyState < HTMLMediaElement.HAVE_CURRENT_DATA) return;
     if (settings.colors && palettePending) return;
     if (reduced && settings.fps) {
@@ -249,7 +251,8 @@ export function mountLivePreview(
         fitCanvas.hidden = !fitted;
         video.style.opacity = '0';
       }
-    } catch {
+    } catch (error) {
+      console.error('Preview drawing failed', error);
       styleFailed = true;
       stopStyle();
       styleCanvas.hidden = true;
@@ -261,17 +264,7 @@ export function mountLivePreview(
   }
 
   function scheduleStyle(): void {
-    if (
-      !active ||
-      !settings ||
-      !processed ||
-      (styleFailed &&
-        (hasStyleEffects(settings.style) ||
-          (!settings.colors && (!settings.fit || settings.fit.aspect === 'off')))) ||
-      (paletteFailed && !!settings.colors) ||
-      video.paused
-    )
-      return;
+    if (!settings || styleBlocked(settings) || video.paused) return;
     if (typeof video.requestVideoFrameCallback !== 'function') {
       if (animationFrame) return;
       const tick = () => {
@@ -302,6 +295,7 @@ export function mountLivePreview(
   }
 
   styleCanvas.addEventListener('webglcontextlost', (event) => {
+    if (destroyed) return;
     event.preventDefault();
     styleFailed = true;
     stopStyle();
