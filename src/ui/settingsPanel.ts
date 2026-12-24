@@ -137,46 +137,10 @@ export function mountSettings(
     opts.onChange({ ...next, targetRetryScale: undefined });
   }
   function changeTransform(transform: NonNullable<Settings['transform']>): void {
-    // A target size may have lowered the shown size; keep the chosen one.
     const video = value.targetBase?.video ?? value.video;
-    const source = opts.source.video;
-    if (!video || !source) return;
-    const previous = value.transform ?? {
-      rotate: 0,
-      flip: false,
-      crop: 'original' as const,
-      rect: null,
-    };
-    const oldSize = rotatedSize(source.displayWidth, source.displayHeight, previous.rotate);
-    const nextSize = rotatedSize(source.displayWidth, source.displayHeight, transform.rotate);
-    const oldRect = normalizeCrop(oldSize.width, oldSize.height, previous.crop, previous.rect);
-    const rect =
-      transform.crop !== previous.crop
-        ? normalizeCrop(nextSize.width, nextSize.height, transform.crop, transform.rect)
-        : oldRect && (transform.rotate !== previous.rotate || transform.flip !== previous.flip)
-          ? remapCrop(
-              oldRect,
-              source.displayWidth,
-              source.displayHeight,
-              previous.rotate,
-              previous.flip,
-              transform.rotate,
-              transform.flip,
-              transform.crop,
-            )
-          : normalizeCrop(nextSize.width, nextSize.height, transform.crop, transform.rect);
+    if (!video || !opts.source.video) return;
     preferredEdge ??= Math.max(video.width, video.height);
-    const frame = videoFrameSize(source, transform.rotate, transform.crop, rect);
-    const edge = Math.min(preferredEdge, Math.max(frame.width, frame.height));
-    change({
-      ...value,
-      passthrough: false,
-      transform: { ...transform, rect },
-      video: {
-        ...video,
-        ...outputSize(source, transform.rotate, transform.crop, edge, rect, value.fit),
-      },
-    });
+    change(transformSettings(value, opts.source.video, preferredEdge, transform));
   }
   const resets: { button: HTMLButtonElement; changed: () => boolean }[] = [];
   function group(
@@ -477,4 +441,50 @@ export function mountSettings(
   }
   update(value);
   return { update, setBusy, changeTransform, resetAll };
+}
+export function transformSettings(
+  value: Settings,
+  source: SettingsPanelOptions['source']['video'],
+  preferredEdge: number | null,
+  transform: NonNullable<Settings['transform']>,
+): Settings {
+  // A target size may have lowered the shown size; keep the chosen one.
+  const video = value.targetBase?.video ?? value.video;
+  if (!video || !source) return value;
+  const previous = value.transform ?? {
+    rotate: 0,
+    flip: false,
+    crop: 'original' as const,
+    rect: null,
+  };
+  const oldSize = rotatedSize(source.displayWidth, source.displayHeight, previous.rotate);
+  const nextSize = rotatedSize(source.displayWidth, source.displayHeight, transform.rotate);
+  const oldRect = normalizeCrop(oldSize.width, oldSize.height, previous.crop, previous.rect);
+  const rect =
+    transform.crop !== previous.crop
+      ? normalizeCrop(nextSize.width, nextSize.height, transform.crop, transform.rect)
+      : oldRect && (transform.rotate !== previous.rotate || transform.flip !== previous.flip)
+        ? remapCrop(
+            oldRect,
+            source.displayWidth,
+            source.displayHeight,
+            previous.rotate,
+            previous.flip,
+            transform.rotate,
+            transform.flip,
+            transform.crop,
+          )
+        : normalizeCrop(nextSize.width, nextSize.height, transform.crop, transform.rect);
+  preferredEdge ??= Math.max(video.width, video.height);
+  const frame = videoFrameSize(source, transform.rotate, transform.crop, rect);
+  const edge = Math.min(preferredEdge, Math.max(frame.width, frame.height));
+  return {
+    ...value,
+    passthrough: false,
+    transform: { ...transform, rect },
+    video: {
+      ...video,
+      ...outputSize(source, transform.rotate, transform.crop, edge, rect, value.fit),
+    },
+  };
 }

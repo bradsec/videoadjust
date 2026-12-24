@@ -7,7 +7,7 @@ import { boundCuts } from '../core/cuts';
 import { normalizeAudioProcessing } from '../core/audioProcess';
 import { normalizeAudioMix, type AddedAudio, type AudioMix } from '../core/audioMix';
 import { readAddedAudio } from '../core/addedAudio';
-import { resolveRequest } from './controllerRequest';
+import { mergeMeasured, resolveRequest } from './controllerRequest';
 import { createExportFlow } from './controllerExport';
 import { createSourceLoader } from './controllerSource';
 import { createOverlayLoader } from './controllerOverlay';
@@ -90,9 +90,11 @@ export function createController(
       audioSettings,
       gifAuto,
       gifSettings,
+      measuring,
     } = from;
     setState({
       kind: 'prepare',
+      measuring,
       file,
       source,
       input,
@@ -167,6 +169,10 @@ export function createController(
       case 'reading':
         setState({ kind: 'drop', reading: action.name });
         return;
+      case 'measured':
+        if (state.kind === 'prepare' && state.measuring)
+          setState(mergeMeasured(state, action.source));
+        return;
       case 'loaded':
         return prepareSource(action);
       case 'setTool':
@@ -200,6 +206,7 @@ export function createController(
       case 'export':
         if (
           state.kind === 'prepare' &&
+          !state.measuring &&
           !state.exporting &&
           !state.addingAudio &&
           (state.tool !== 'audio' || state.audioSettings)
@@ -241,10 +248,12 @@ export function createController(
       overlayLoader.cancel();
       addedToken++;
       addedRead?.abort();
-      const audioAuto = autoAudioExtract(state.source);
+      const audioAuto = autoAudioExtract(state.source, state.measuring);
       setState({
         ...state,
-        settings: { ...state.auto.settings, passthrough: state.auto.alreadyOptimal },
+        settings: state.measuring
+          ? state.auto.settings
+          : { ...state.auto.settings, passthrough: state.auto.alreadyOptimal },
         audioAuto,
         audioSettings: audioAuto,
         gifSettings: state.gifAuto,
@@ -281,16 +290,19 @@ export function createController(
     }
   }
   function prepareSource(action: Extract<AppAction, { type: 'loaded' }>): void {
-    const audioAuto = autoAudioExtract(action.source);
+    const audioAuto = autoAudioExtract(action.source, action.measuring);
     const gifAuto = autoGifSettings(action.source);
     setState({
       kind: 'prepare',
       file: action.file,
+      measuring: action.measuring,
       source: action.source,
       input: action.input,
       auto: action.auto,
       caps: action.caps,
-      settings: { ...action.auto.settings, passthrough: action.auto.alreadyOptimal },
+      settings: action.measuring
+        ? action.auto.settings
+        : { ...action.auto.settings, passthrough: action.auto.alreadyOptimal },
       tool: 'shrink',
       audioAuto,
       audioSettings: audioAuto,
@@ -446,7 +458,7 @@ export function createController(
     const effectiveSource = audioMixSource(from.source, addedAudio);
     const audioAuto =
       (mix.original.include && from.source.audio?.decodable) || (mix.added && addedAudio)
-        ? autoAudioExtract(effectiveSource)
+        ? autoAudioExtract(effectiveSource, from.measuring)
         : null;
     const audioSettings = audioAuto
       ? validateAudioExtract(

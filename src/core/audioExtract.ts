@@ -34,7 +34,7 @@ export function audioUnavailable(src: SourceInfo): AudioUnavailable | null {
   return null;
 }
 
-export function autoAudioExtract(src: SourceInfo): AudioExtractSettings | null {
+export function autoAudioExtract(src: SourceInfo, measuring = false): AudioExtractSettings | null {
   if (audioUnavailable(src) !== null || !src.audio) return null;
 
   const channels: 1 | 2 = src.audio.channels === 1 ? 1 : 2;
@@ -42,7 +42,7 @@ export function autoAudioExtract(src: SourceInfo): AudioExtractSettings | null {
   return {
     format: 'mp3',
     trim: { start: 0, end: src.durationSec },
-    bitrate: Math.max(64_000, Math.min(target, src.audio.bitrate ?? target)),
+    bitrate: measuring ? 0 : Math.max(64_000, Math.min(target, src.audio.bitrate ?? target)),
     channels,
     copy: false,
   };

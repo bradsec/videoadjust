@@ -10,6 +10,7 @@ import { fileURLToPath } from 'node:url';
 // specification links and error-message text inside comments or strings; none is ever passed to
 // a loader. Adding an entry needs the same justification.
 export const JS_URL_ALLOWLIST = new Set([
+  'https://mozilla.org/MPL/2.0/', // Mediabunny licence comment in the measurement worker
   'http://www.w3.org/2000/svg', // SVG namespace name for createElementNS, not fetched
   'https://aomediacodec.github.io/av1-isobmff/', // Mediabunny comment: AV1 ISOBMFF spec link
   'https://www.w3.org/TR/webcodecs-aac-codec-registration/', // Mediabunny comment: spec link

@@ -8,7 +8,7 @@ import type { AppState, Loaded } from './controllerTypes';
 /** Count all tools, including settings on tabs that are not currently visible. */
 export function allSettingsChangeCount(state: Loaded & { addingAudio?: boolean }): number {
   const { settings, auto, caps, source, audioSettings, gifSettings, gifAuto } = state;
-  const audioAuto = autoAudioExtract(source);
+  const audioAuto = autoAudioExtract(source, state.measuring);
   const audioChanges =
     audioSettings && audioAuto
       ? audioExtractChangeCount(

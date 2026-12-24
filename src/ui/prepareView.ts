@@ -71,7 +71,8 @@ export function renderPrepare(
   const fileText = el('div', 'file-text');
   const title = screenHeading('file-name');
   title.textContent = state.file.name;
-  fileText.append(title, el('p', 'file-summary num', summarySource(state.source)));
+  const summary = el('p', 'file-summary num', summarySource(state.source));
+  fileText.append(title, summary);
   head.append(fileText);
   const stage = el('div', 'prepare-regions work');
   stage.dataset.region = 'prepare';
@@ -190,7 +191,9 @@ export function renderPrepare(
   const previewHost = el('div', 'preview-host');
   const trim = mountTrimBar(trimHost, {
     duration: state.source.durationSec,
-    fps: state.source.video?.fps,
+    get fps() {
+      return current.source.video?.fps;
+    },
     aspect: state.source.video
       ? state.source.video.displayWidth / state.source.video.displayHeight
       : 16 / 9,
@@ -407,6 +410,10 @@ export function renderPrepare(
   function update(value: AppState): void {
     if (value.kind !== 'prepare') return;
     trim.update(value.settings.trim, cutSettings(value.settings));
+    if (current.measuring !== value.measuring) {
+      shownTool = undefined;
+      summary.textContent = summarySource(value.source);
+    }
     current = value;
     fitPanel.update(value.settings.fit, value.tool !== 'audio' && !!value.source.video);
     captionPanel.update(value.settings.captions, value.tool !== 'audio' && !!value.source.video);

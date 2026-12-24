@@ -2,6 +2,12 @@
 
 Newest releases appear first. Version numbers match `package.json`.
 
+## [0.32.0] - 2026-12-25
+
+### Changed
+
+- Start editing MKV, WebM and MPEG-TS files while the browser measures exact rates for export.
+
 ## [0.31.4] - 2026-12-24
 
 ### Changed

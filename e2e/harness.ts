@@ -234,10 +234,15 @@ const harness = {
       input?.dispose();
     }
   },
-  async readSource(): Promise<ReadResult> {
+  async readSource(background = false): Promise<ReadResult> {
     try {
-      const { info } = await readSource(selectedFile());
-      return { ok: true, info };
+      const { info, input, measure } = await readSource(selectedFile(), background);
+      try {
+        if (background && !measure) throw new Error('Expected background measurement');
+        return { ok: true, info: measure ? await measure(new AbortController().signal) : info };
+      } finally {
+        input.dispose();
+      }
     } catch (err) {
       const e = err as Error;
       return {

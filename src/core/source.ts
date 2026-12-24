@@ -1,8 +1,17 @@
-import { ALL_FORMATS, BlobSource, Input, type FrameRateMetrics } from 'mediabunny';
+import {
+  ALL_FORMATS,
+  MATROSKA,
+  WEBM,
+  MPEG_TS,
+  BlobSource,
+  Input,
+  type FrameRateMetrics,
+} from 'mediabunny';
 import { canDecodeAudioTrack } from './capabilities';
 import type { SourceInfo } from './types';
 
-const SAMPLE_PACKET_COUNT = 256;
+import { measureFile } from './measure';
+import { packetStats, type Measurement } from './packetStats';
 
 export function deriveVideoDiagnostics(
   metrics: Pick<FrameRateMetrics, 'underlyingFrameRate'> | null,
@@ -30,17 +39,45 @@ function describeCodec(codec: string | null): string {
   return codec ? `the ${codec} codec` : 'an unrecognised codec';
 }
 
-export async function readSource(file: File): Promise<{ info: SourceInfo; input: Input }> {
+function unsupportedFormat(err: unknown): never {
+  // Mediabunny throws when no known container matches the bytes.
+  throw new UnsupportedSourceError(null, 'This file is not a video this browser can read.', {
+    cause: err,
+  });
+}
+
+export async function readSource(
+  file: File,
+  background = false,
+): Promise<{
+  info: SourceInfo;
+  input: Input;
+  measure?: (signal: AbortSignal) => Promise<SourceInfo>;
+}> {
   const input = new Input({ source: new BlobSource(file), formats: ALL_FORMATS });
   try {
-    return { info: await describe(file, input), input };
+    const inputFormat = background ? await input.getFormat().catch(unsupportedFormat) : null;
+    const defer = inputFormat === MATROSKA || inputFormat === WEBM || inputFormat === MPEG_TS;
+    const info = await describe(file, input, defer);
+    return defer
+      ? {
+          info,
+          input,
+          measure: async (signal) => describe(file, input, false, await measureFile(file, signal)),
+        }
+      : { info, input };
   } catch (err) {
     input.dispose();
     throw err;
   }
 }
 
-async function describe(file: File, input: Input): Promise<SourceInfo> {
+async function describe(
+  file: File,
+  input: Input,
+  defer = false,
+  measured?: Measurement,
+): Promise<SourceInfo> {
   let videoTrack, audioTrack;
   try {
     [videoTrack, audioTrack] = await Promise.all([
@@ -48,12 +85,22 @@ async function describe(file: File, input: Input): Promise<SourceInfo> {
       input.getPrimaryAudioTrack(),
     ]);
   } catch (err) {
-    // Mediabunny throws when no known container matches the bytes.
-    throw new UnsupportedSourceError(null, 'This file is not a video this browser can read.', {
-      cause: err,
-    });
+    return unsupportedFormat(err);
   }
 
+  const otherTracks = audioTrack
+    ? (await input.getAudioTracks()).filter((track) => track !== audioTrack)
+    : [];
+  const result = defer
+    ? null
+    : (measured ?? (await packetStats(videoTrack, audioTrack, otherTracks)));
+  if (
+    result &&
+    (!!videoTrack !== !!result.video ||
+      !!audioTrack !== !!result.audio ||
+      otherTracks.length !== result.other.length)
+  )
+    throw new Error('Measurement tracks changed');
   const video = videoTrack
     ? await (async () => {
         const [
@@ -73,10 +120,8 @@ async function describe(file: File, input: Input): Promise<SourceInfo> {
           videoTrack.getDisplayWidth(),
           videoTrack.getDisplayHeight(),
           videoTrack.getRotation(),
-          videoTrack.computePacketStats(),
-          videoTrack
-            .computeFrameRateMetrics({ targetPacketCount: SAMPLE_PACKET_COUNT })
-            .catch(() => null),
+          result?.video ?? null,
+          result?.metrics ?? null,
           videoTrack.hasHighDynamicRange().catch(() => null),
         ]);
         return {
@@ -86,9 +131,10 @@ async function describe(file: File, input: Input): Promise<SourceInfo> {
           displayWidth,
           displayHeight,
           rotation,
-          fps: stats.averagePacketRate,
-          bitrate: stats.averageBitrate > 0 ? stats.averageBitrate : null,
-          ...deriveVideoDiagnostics(metrics, stats.packetCount, hdr),
+          // Zero denotes an unavailable rate while the output controls are locked.
+          fps: stats?.averagePacketRate ?? 0,
+          bitrate: stats && stats.averageBitrate > 0 ? stats.averageBitrate : null,
+          ...deriveVideoDiagnostics(metrics, stats?.packetCount ?? 0, hdr),
         };
       })()
     : null;
@@ -100,32 +146,29 @@ async function describe(file: File, input: Input): Promise<SourceInfo> {
           canDecodeAudioTrack(audioTrack),
           audioTrack.getNumberOfChannels(),
           audioTrack.getSampleRate(),
-          audioTrack.computePacketStats(),
+          result?.audio ?? null,
         ]);
         return {
           codec,
           decodable,
           channels,
           sampleRate,
-          bitrate: stats.averageBitrate > 0 ? stats.averageBitrate : null,
+          bitrate: stats && stats.averageBitrate > 0 ? stats.averageBitrate : null,
         };
       })()
     : null;
 
-  const otherTracks = audioTrack
-    ? (await input.getAudioTracks()).filter((track) => track !== audioTrack)
-    : [];
   const otherAudio = await Promise.all(
-    otherTracks.map(async (track) => {
+    otherTracks.map(async (track, index) => {
       const [codec, decodable, stats] = await Promise.all([
         track.getCodec(),
         canDecodeAudioTrack(track),
-        track.computePacketStats(),
+        result?.other[index] ?? null,
       ]);
       return {
         codec,
         decodable,
-        bitrate: stats.averageBitrate > 0 ? stats.averageBitrate : null,
+        bitrate: stats && stats.averageBitrate > 0 ? stats.averageBitrate : null,
       };
     }),
   );

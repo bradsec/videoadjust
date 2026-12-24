@@ -51,7 +51,10 @@ const fakeInput = () =>
   ({ dispose: vi.fn() }) as unknown as Input & { dispose: ReturnType<typeof vi.fn> };
 
 /** readSource stub whose promises resolve or reject when the test says so. */
-function setup(probe: AppDeps['probeCapabilities'] = () => Promise.resolve(caps)) {
+function setup(
+  probe: AppDeps['probeCapabilities'] = () => Promise.resolve(caps),
+  readAddedAudio?: AppDeps['readAddedAudio'],
+) {
   const pending: {
     name: string;
     input: ReturnType<typeof fakeInput>;
@@ -72,6 +75,7 @@ function setup(probe: AppDeps['probeCapabilities'] = () => Promise.resolve(caps)
   // openSink never settles here, standing in for a save picker left open.
   const deps = {
     probeCapabilities: probe,
+    readAddedAudio,
     canEncodeVideo: vi.fn(async () => true),
     readSource,
     startConversion: vi.fn(),
@@ -2033,5 +2037,151 @@ describe('settings requests', () => {
       source,
     );
     expect(estimateBytes(next).mid).toBeLessThan(estimateBytes(current).mid);
+  });
+});
+
+describe('background measurement', () => {
+  async function open(added?: AddedAudio) {
+    const { ctl, readSource } = setup(undefined, added ? async () => added : undefined);
+    const input = fakeInput();
+    const source = info('clip.mkv');
+    source.video!.fps = 0;
+    source.video!.bitrate = null;
+    source.audio = { codec: 'aac', channels: 2, sampleRate: 48000, decodable: true, bitrate: null };
+    let resolve!: (source: SourceInfo) => void, reject!: (reason: Error) => void;
+    const promise = new Promise<SourceInfo>((yes, no) => {
+      resolve = yes;
+      reject = no;
+    });
+    const measurement = {
+      promise,
+      resolve,
+      reject,
+      measure: vi.fn<(signal: AbortSignal) => Promise<SourceInfo>>(() => promise),
+    };
+    readSource.mockResolvedValueOnce({
+      info: source,
+      input,
+      measure: measurement.measure,
+    } as Awaited<ReturnType<AppDeps['readSource']>>);
+    ctl.dispatch({ type: 'pick', file: fakeFile(source.name) });
+    await flush();
+    expect(ctl.getState()).toMatchObject({
+      kind: 'prepare',
+      measuring: true,
+      settings: { video: { fps: 0, bitrate: 0 }, audio: { bitrate: 0 } },
+      audioSettings: { bitrate: 0 },
+    });
+    return { ctl, input, measurement, source };
+  }
+  it('keeps the preview and active tool through reset and completion', async () => {
+    const { ctl, measurement, source } = await open();
+    ctl.dispatch({ type: 'previewProxyReady', url: 'blob:preview' });
+    ctl.dispatch({ type: 'setTool', tool: 'gif' });
+    ctl.dispatch({ type: 'setTrim', value: { start: 1, end: 3 } });
+    ctl.dispatch({ type: 'resetAll' });
+    expect(ctl.getState()).toMatchObject({ measuring: true, settings: { trim: { start: 0 } } });
+    const exact = { ...source, video: { ...source.video!, fps: 25, bitrate: 2000000 } };
+    measurement.resolve(exact);
+    await flush();
+    expect(ctl.getState()).toMatchObject({
+      measuring: false,
+      tool: 'gif',
+      previewProxyUrl: 'blob:preview',
+      settings: autoSettings(exact, caps).settings,
+    });
+  });
+  it('keeps added audio and allows cuts to be undone after measurement', async () => {
+    const added = {
+      file: fakeFile('music.mp4'),
+      input: fakeInput(),
+      duration: 2,
+      channels: 1,
+      sampleRate: 48000,
+    } as AddedAudio;
+    const { ctl, measurement, source } = await open(added);
+    ctl.dispatch({ type: 'addAudio', file: added.file });
+    await flush();
+    const cuts = [{ start: 1, end: 2 }];
+    ctl.dispatch({ type: 'setCuts', value: { cuts, fade: 0 } });
+    measurement.resolve({
+      ...source,
+      video: { ...source.video!, fps: 30, bitrate: 4000000 },
+      audio: { ...source.audio!, bitrate: 80000 },
+    });
+    await flush();
+    expect(ctl.getState()).toMatchObject({
+      measuring: false,
+      addedAudio: added,
+      settings: { cuts, mix: { added: { volumeDb: 0 } }, audio: { copy: false, bitrate: 80000 } },
+      gifSettings: { cuts },
+      audioSettings: { cuts },
+    });
+    ctl.dispatch({ type: 'setCuts', value: { cuts: [], fade: 0 } });
+    expect(ctl.getState()).toMatchObject({
+      settings: { cuts: [] },
+      gifSettings: { cuts: [] },
+      audioSettings: { cuts: [] },
+    });
+  });
+  it('refuses every export and ignores a replaced input', async () => {
+    const { ctl, input, measurement, source } = await open();
+    for (const tool of ['audio', 'gif', 'shrink'] as const) {
+      ctl.dispatch({ type: 'setTool', tool });
+      ctl.dispatch({ type: 'export' });
+      expect(ctl.getState()).toMatchObject({ tool, measuring: true });
+      expect(ctl.getState()).not.toHaveProperty('exporting', true);
+    }
+    ctl.dispatch({ type: 'pick', file: fakeFile('next.mp4') });
+    expect(measurement.measure.mock.calls[0]![0].aborted).toBe(true);
+    measurement.resolve(source);
+    await flush();
+    expect(input.dispose).toHaveBeenCalledOnce();
+    expect(ctl.getState()).toMatchObject({ kind: 'drop', reading: 'next.mp4' });
+  });
+  it('ends measurement on read failure', async () => {
+    const { ctl, input, measurement } = await open();
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    measurement.reject(new Error('read failed'));
+    await flush();
+    expect(input.dispose).toHaveBeenCalledOnce();
+    expect(ctl.getState()).toMatchObject({
+      kind: 'drop',
+      notice: { title: 'This video could not be opened' },
+    });
+    vi.restoreAllMocks();
+  });
+  it.each([false, true])('merges all tools after edits, reverted %s', async (reverted) => {
+    const { ctl, measurement, source } = await open();
+    const initial = ctl.getState();
+    if (initial.kind !== 'prepare') throw Error();
+    for (const edited of reverted ? [true, false] : [true]) {
+      ctl.dispatch({ type: 'setTrim', value: { start: edited ? 1 : 0, end: 3 } });
+      ctl.dispatch({
+        type: 'setGifSettings',
+        value: { ...initial.gifSettings!, colors: edited ? 64 : 128 },
+      });
+      ctl.dispatch({
+        type: 'setAudioSettings',
+        value: {
+          ...initial.audioSettings!,
+          bitrate: edited ? 96000 : initial.audioSettings!.bitrate,
+        },
+      });
+    }
+    const exact = {
+      ...source,
+      video: { ...source.video!, fps: 8 },
+      audio: { ...source.audio!, bitrate: 64000 },
+    };
+    measurement.resolve(exact);
+    await flush();
+    expect(ctl.getState()).toMatchObject({
+      measuring: false,
+      auto: autoSettings(exact, caps),
+      settings: { trim: { start: reverted ? 0 : 1 }, video: { fps: 8 } },
+      gifSettings: { fps: 8, colors: reverted ? 128 : 64 },
+      audioSettings: { bitrate: reverted ? 64000 : 96000 },
+    });
   });
 });

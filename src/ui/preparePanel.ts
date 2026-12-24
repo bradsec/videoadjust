@@ -4,8 +4,10 @@ import { audioMixSource, type AppAction, type AppState } from './controller';
 import { el } from './dom';
 import { mountGifPanel } from './gifPanel';
 import { mountResetAll } from './resetAll';
-import { mountSettings } from './settingsPanel';
+import { mountSettings, transformSettings } from './settingsPanel';
 
+export const MEASURING =
+  'Measuring the video. Export and output settings will be ready in a moment.';
 type Prepare = Extract<AppState, { kind: 'prepare' }>;
 export interface PreparePanel {
   panel: {
@@ -25,6 +27,24 @@ export function showPanel(
   onExport: () => void,
   onResetAll: () => void,
 ): PreparePanel {
+  if (value.measuring) {
+    const video = value.auto.settings.video;
+    const edge = video ? Math.max(video.width, video.height) : null;
+    const card = el('section', 'card export-summary');
+    card.setAttribute('aria-label', 'Export summary');
+    const status = el('p', undefined, MEASURING);
+    const resetAll = mountResetAll(card, onResetAll);
+    card.append(status);
+    panelHost.replaceChildren(card);
+    return {
+      panel: { resetAll, update() {}, setBusy() {} },
+      changeTransform: (transform) =>
+        dispatch({
+          type: 'setSettings',
+          value: transformSettings(current().settings, value.source.video, edge, transform),
+        }),
+    };
+  }
   if (value.tool === 'audio' && value.audioAuto && value.audioSettings) {
     const audio = mountAudioPanel(panelHost, {
       auto: value.audioAuto,

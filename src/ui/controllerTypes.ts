@@ -32,6 +32,8 @@ export type Tool = 'shrink' | 'audio' | 'gif';
 
 /** The loaded source and its derived limits, carried from prepare through result. */
 export interface Loaded {
+  /** Unavailable rates use zero until the full packet read finishes. */
+  measuring?: boolean;
   previewProxyUrl?: string;
   addedAudio?: AddedAudio;
   overlayAssets?: OverlayAssets;
@@ -89,12 +91,14 @@ export type AppAction =
   | { type: 'reading'; name: string }
   | {
       type: 'loaded';
+      measuring?: boolean;
       file: File;
       source: SourceInfo;
       input: Input;
       auto: AutoResult;
       caps: Capabilities;
     }
+  | { type: 'measured'; source: SourceInfo }
   | { type: 'setTrim'; value: Settings['trim'] }
   | { type: 'setCuts'; value: CutSettings }
   | { type: 'setSettings'; value: Settings }

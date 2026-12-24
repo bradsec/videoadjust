@@ -6,11 +6,14 @@ import { codecLabel } from './controllerSettings';
 import { LARGE_FILE_BYTES, type AppAction, type AppDeps, type Notice } from './controllerTypes';
 
 export function createSourceLoader(deps: AppDeps, dispatch: (action: AppAction) => void) {
+  let measurement: AbortController | undefined;
   let loadToken = 0;
   let caps: Promise<Capabilities> | undefined;
 
   function cancel(): void {
     loadToken++;
+    measurement?.abort();
+    measurement = undefined;
   }
 
   function pick(file: File): void {
@@ -46,7 +49,7 @@ export function createSourceLoader(deps: AppDeps, dispatch: (action: AppAction) 
     try {
       const capabilities = await getCaps();
       if (token !== loadToken) return;
-      const { info, input } = await deps.readSource(file);
+      const { info, input, measure } = await deps.readSource(file, true);
       if (token !== loadToken) {
         input.dispose();
         return;
@@ -56,9 +59,15 @@ export function createSourceLoader(deps: AppDeps, dispatch: (action: AppAction) 
         file,
         source: info,
         input,
-        auto: autoSettings(info, capabilities),
+        auto: autoSettings(info, capabilities, !!measure),
         caps: capabilities,
+        measuring: !!measure,
       });
+      if (measure && token === loadToken) {
+        measurement = new AbortController();
+        const source = await measure(measurement.signal);
+        if (token === loadToken) dispatch({ type: 'measured', source });
+      }
     } catch (err) {
       if (token !== loadToken) return;
       dispatch({ type: 'failed', notice: noticeForError(file, err) });

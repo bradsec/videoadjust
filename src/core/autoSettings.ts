@@ -33,7 +33,7 @@ export function targetVideoBitrate(codec: VideoCodecId, w: number, h: number, fp
   return Math.round(w * h * fps * BPP[codec]);
 }
 
-export function autoSettings(src: SourceInfo, caps: Capabilities): AutoResult {
+export function autoSettings(src: SourceInfo, caps: Capabilities, measuring = false): AutoResult {
   const notes: string[] = [];
 
   const codec = CODEC_ORDER.find((c) => caps.video[c]) ?? 'avc';
@@ -87,7 +87,12 @@ export function autoSettings(src: SourceInfo, caps: Capabilities): AutoResult {
       sa.channels === channels &&
       sa.bitrate !== null &&
       sa.bitrate <= target;
-    audio = { codec: acodec, bitrate: copy ? (sa.bitrate as number) : capped, channels, copy };
+    audio = {
+      codec: acodec,
+      bitrate: measuring ? 0 : copy ? (sa.bitrate as number) : capped,
+      channels,
+      copy,
+    };
     audioOptimal = sa.codec === 'aac';
   }
 

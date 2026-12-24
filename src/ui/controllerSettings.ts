@@ -169,6 +169,7 @@ export function preserveQuality(
   )
     return requested;
   const oldBaseline = videoBaseline(old, source);
+  if (!oldBaseline) return requested;
   const newBaseline = videoBaseline(next, source);
   return {
     ...requested,
@@ -346,7 +347,7 @@ export function validateSettings(
         fallback.audio.copy;
       audio = {
         codec,
-        bitrate: Math.max(1, bitrate),
+        bitrate: fallback.audio?.bitrate === 0 ? 0 : Math.max(1, bitrate),
         channels: mix?.added ? 2 : Math.min(source.audio?.channels ?? 2, 2),
         copy,
       };
@@ -453,7 +454,8 @@ export function settingsChangeCount(
     ) +
     Number(current.video?.fps !== automatic.video?.fps) +
     Number(
-      !current.targetSizeMB &&
+      !!automatic.video?.fps &&
+        !current.targetSizeMB &&
         (current.video && automatic.video
           ? Math.round((current.video.bitrate / videoBaseline(current.video, source)) * 100) !==
             Math.round((automatic.video.bitrate / videoBaseline(automatic.video, source)) * 100)

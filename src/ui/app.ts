@@ -1,3 +1,4 @@
+import { MEASURING } from './preparePanel';
 import {
   createController,
   type AppAction,
@@ -41,6 +42,10 @@ export function createApp(
   // The browser would otherwise navigate to a file dropped outside the zone.
   window.addEventListener('dragover', (e) => e.preventDefault());
   window.addEventListener('drop', (e) => e.preventDefault());
+  window.addEventListener('pagehide', (event) => {
+    const s = state();
+    if (!event.persisted && s.kind === 'prepare' && s.measuring) dispatch({ type: 'reset' });
+  });
   window.addEventListener('beforeunload', (e) => {
     if (hasUnsavedWork(state())) e.preventDefault();
   });
@@ -51,9 +56,11 @@ export function createApp(
     const message =
       s.kind === 'drop' && s.reading
         ? `Reading ${s.reading}`
-        : s.kind === 'result'
-          ? 'Export finished'
-          : '';
+        : s.kind === 'prepare' && s.measuring
+          ? MEASURING
+          : s.kind === 'result'
+            ? 'Export finished'
+            : '';
     // Writing the same text again would announce it again.
     if (status.textContent !== message) status.textContent = message;
     // The drop screen stays mounted across notice changes so the picker keeps focus.

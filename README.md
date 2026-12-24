@@ -13,6 +13,7 @@ A private video editor that runs in your browser. Trim, crop, resize and rotate,
 
 ## Features
 
+- Edit MKV, WebM and MPEG-TS files while the browser measures frame rate and bitrate. Output settings, estimates and export become available when measurement finishes.
 - Shrink video, extract MP3, M4A or WAV audio, and make GIFs.
 - Trim and cut clips, and check each join before exporting; crop, rotate, resize and correct colour.
 - Add styles, captions, text, images and music. Save captions as SRT, and save still frames.
