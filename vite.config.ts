@@ -90,16 +90,24 @@ export default defineConfig({
   worker: { format: 'es' },
   build: {
     assetsInlineLimit: 0,
-    // e2e-only second entry; absent from the deployed build.
-    rollupOptions:
-      process.env.VA_E2E === '1'
-        ? {
-            input: {
+    rolldownOptions: {
+      // e2e-only second entry; absent from the deployed build.
+      input:
+        process.env.VA_E2E === '1'
+          ? {
               main: fileURLToPath(new URL('./index.html', import.meta.url)),
               harness: fileURLToPath(new URL('./e2e/harness.html', import.meta.url)),
-            },
-          }
-        : undefined,
+            }
+          : undefined,
+      output: {
+        codeSplitting: {
+          groups: [
+            // Keep lazy codecs independent of app edits.
+            { name: 'media', test: /[\\/]mediabunny[\\/]|vite\/preload-helper\.js$/ },
+          ],
+        },
+      },
+    },
   },
   plugins: [shipLicences(), precacheList(), appVersion()],
 });

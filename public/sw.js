@@ -17,25 +17,28 @@ const NAV_TIMEOUT_MS = 4000;
 
 const scoped = (path) => new URL(path, self.registration.scope).href;
 
+const isHtml = (response) => /text\/html/i.test(response.headers.get('content-type') || '');
+
 async function precache() {
   const keys = await caches.keys();
   const last = keys.filter((key) => key.startsWith(PREFIX) && key !== CACHE).at(-1);
   const previous = last && (await caches.open(last));
   const cache = await caches.open(CACHE);
   const fresh = [];
-  for (const path of PRECACHE) {
+  const assets = PRECACHE.map(async (path) => {
     const request = new Request(scoped(path), { cache: 'reload' });
     // Only Vite's fingerprinted output is immutable across releases.
-    if (previous && HASHED.has(path)) {
-      const hit = await previous.match(request, { ignoreVary: true });
-      if (hit) {
-        await cache.put(request, hit);
-        continue;
-      }
+    if (!HASHED.has(path)) {
+      fresh.push(request);
+      return;
     }
-    fresh.push(request);
-  }
-  await cache.addAll(fresh);
+    const hit = previous && (await previous.match(request, { ignoreVary: true }));
+    const response = hit && !isHtml(hit) ? hit : await fetch(request);
+    if (isHtml(response)) throw new Error(`Unexpected HTML for ${path}`);
+    if (response.status !== 200) throw new Error(`HTTP ${response.status} for ${path}`);
+    await cache.put(request, response);
+  });
+  await Promise.all([...assets, cache.addAll(fresh)]);
 }
 
 self.addEventListener('install', (event) => {
@@ -82,11 +85,10 @@ async function cacheFirst(request) {
   const opts = { ignoreVary: true };
   const hit =
     (await (await caches.open(CACHE)).match(request, opts)) || (await caches.match(request, opts));
-  if (hit) return hit;
+  if (hit && !isHtml(hit)) return hit;
   const response = await fetch(request);
   // Cache only complete 200 responses (not 206 ranges) and never an HTML fallback page.
-  const isHtml = (response.headers.get('content-type') || '').includes('text/html');
-  if (response.status === 200 && !isHtml)
+  if (response.status === 200 && !isHtml(response))
     await (await caches.open(CACHE)).put(request, response.clone());
   return response;
 }

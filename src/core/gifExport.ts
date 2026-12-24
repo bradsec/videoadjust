@@ -224,8 +224,9 @@ export function gifOutputName(name: string): string {
 }
 
 // A millisecond clock can round the first kept frame past the requested join.
-export function gifSampleTime(time: number, cuts: readonly Cut[] | undefined, resolution: number) {
-  return resolution === 1000 && cuts?.some((cut) => Math.abs(cut.end - time) < 1e-9)
+function gifSampleTime(time: number, settings: GifSettings, resolution: number) {
+  return resolution === 1000 &&
+    (time === settings.trim.start || settings.cuts?.some((cut) => Math.abs(cut.end - time) < 1e-9))
     ? Math.max(time, Math.round(time * 1000) / 1000)
     : time;
 }
@@ -275,6 +276,8 @@ export async function exportGif(
   );
   // Video can start after the audio; its first frame stands in for the time before it.
   const firstFrame = await track.getFirstTimestamp();
+  const resolution =
+    settings.trim.start || settings.cuts?.length ? await track.getTimeResolution() : 0;
   const rotated = rotatedSize(video.displayWidth, video.displayHeight, transform?.rotate ?? 0);
   const crop = normalizeCrop(
     rotated.width,
@@ -346,9 +349,8 @@ export async function exportGif(
       signal.addEventListener('abort', onAbort, { once: true });
       worker.postMessage(message, transfer);
     });
-  const resolution = settings.cuts?.length ? await track.getTimeResolution() : 0;
   const frames = sink.canvasesAtTimestamps(
-    timestamps.map((time) => Math.max(gifSampleTime(time, settings.cuts, resolution), firstFrame)),
+    timestamps.map((time) => Math.max(gifSampleTime(time, settings, resolution), firstFrame)),
   );
   try {
     let i = 0;

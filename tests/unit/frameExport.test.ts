@@ -12,80 +12,100 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-it('captures output pixels in geometry, colour/style, overlay order and releases the renderer', async () => {
-  const order: string[] = [];
-  const source = {} as HTMLVideoElement;
-  const layer = {} as OffscreenCanvas;
-  const context = {
-    fillRect: vi.fn(() => order.push('fade')),
-    setTransform: vi.fn(),
-    clearRect: vi.fn(),
-    translate: vi.fn(),
-    scale: vi.fn(),
-    rotate: vi.fn(),
-    drawImage: vi.fn((image) =>
-      order.push(image === source ? 'source' : image === layer ? 'overlay' : 'style'),
-    ),
-  };
-  const blob = new Blob(['frame'], { type: 'image/png' });
-  const encode = vi.fn(async () => blob);
-  vi.stubGlobal(
-    'OffscreenCanvas',
-    class {
-      constructor(
-        public width: number,
-        public height: number,
-      ) {}
-      getContext() {
-        return context;
-      }
-      convertToBlob = encode;
-    },
-  );
-  vi.spyOn(overlays, 'renderOverlayLayer').mockResolvedValue(layer);
-  const destroy = vi.fn();
-  const draw = vi.fn(() => order.push('correct and style'));
-  vi.spyOn(styles, 'createStyleRenderer').mockReturnValue({ draw, destroy });
-  const style = styles.normalizeStyle({ id: 'mono', correction: { exposure: 1 } });
-  expect(
-    await exportCurrentFrame(
-      source,
-      { width: 640, height: 360 },
-      {
-        output: { width: 200, height: 100 },
-        timestamp: 2.3,
-        trim: { start: 0, end: 4 },
-        cuts: [{ start: 1, end: 2.3 }],
-        cutFade: 0.4,
-        transform: {
+it.each([
+  [2.3, 0.5, 1],
+  [0.9, 0.5, 0.6],
+  [1.5, 0.5, 0],
+  [4.2, 0.5, 0],
+  [2.3, 0, 0],
+])(
+  'saves at %s with fade %s and black opacity %s before overlays',
+  async (timestamp, cutFade, opacity) => {
+    const order: string[] = [];
+    const source = {} as HTMLVideoElement;
+    const layer = {} as OffscreenCanvas;
+    const context = {
+      fillStyle: '',
+      fillRect: vi.fn(() => order.push('fade')),
+      setTransform: vi.fn(),
+      clearRect: vi.fn(),
+      translate: vi.fn(),
+      scale: vi.fn(),
+      rotate: vi.fn(),
+      drawImage: vi.fn((image) =>
+        order.push(image === source ? 'source' : image === layer ? 'overlay' : 'style'),
+      ),
+    };
+    const blob = new Blob(['frame'], { type: 'image/png' });
+    const encode = vi.fn(async () => blob);
+    vi.stubGlobal(
+      'OffscreenCanvas',
+      class {
+        constructor(
+          public width: number,
+          public height: number,
+        ) {}
+        getContext() {
+          return context;
+        }
+        convertToBlob = encode;
+      },
+    );
+    vi.spyOn(overlays, 'renderOverlayLayer').mockResolvedValue(layer);
+    const destroy = vi.fn();
+    const draw = vi.fn(() => order.push('correct and style'));
+    vi.spyOn(styles, 'createStyleRenderer').mockReturnValue({ draw, destroy });
+    const style = styles.normalizeStyle({ id: 'mono', correction: { exposure: 1 } });
+    expect(
+      await exportCurrentFrame(
+        source,
+        { width: 640, height: 360 },
+        {
+          output: { width: 200, height: 100 },
+          timestamp,
+          trim: { start: 0, end: 4 },
+          cuts: [{ start: 1, end: 2.3 }],
+          cutFade,
+          transform: {
+            rotate: 90,
+            flip: true,
+            crop: 'free',
+            rect: { left: 40, top: 20, width: 200, height: 100 },
+          },
+          style,
+        },
+      ),
+    ).toBe(blob);
+    expect(context.clearRect).toHaveBeenCalledWith(0, 0, 200, 100);
+    expect(context.setTransform).toHaveBeenCalledWith(
+      ...preparedFrameMatrix(
+        { width: 640, height: 360 },
+        { width: 200, height: 100 },
+        {
           rotate: 90,
           flip: true,
           crop: 'free',
           rect: { left: 40, top: 20, width: 200, height: 100 },
         },
-        style,
-      },
-    ),
-  ).toBe(blob);
-  expect(context.clearRect).toHaveBeenCalledWith(0, 0, 200, 100);
-  expect(context.setTransform).toHaveBeenCalledWith(
-    ...preparedFrameMatrix(
-      { width: 640, height: 360 },
-      { width: 200, height: 100 },
-      {
-        rotate: 90,
-        flip: true,
-        crop: 'free',
-        rect: { left: 40, top: 20, width: 200, height: 100 },
-      },
-    ),
-  );
-  expect(draw).toHaveBeenCalledWith(expect.anything(), 200, 100, 2.3, style);
-  expect(order).toEqual(['source', 'correct and style', 'style', 'fade', 'overlay']);
-  expect(context.fillRect).toHaveBeenCalledWith(0, 0, 200, 100);
-  expect(encode).toHaveBeenCalledWith({ type: 'image/png', quality: 0.92 });
-  expect(destroy).toHaveBeenCalledTimes(1);
-});
+      ),
+    );
+    expect(draw).toHaveBeenCalledWith(expect.anything(), 200, 100, timestamp, style);
+    expect(order).toEqual([
+      'source',
+      'correct and style',
+      'style',
+      ...(opacity ? ['fade'] : []),
+      'overlay',
+    ]);
+    if (opacity) {
+      expect(context.fillRect).toHaveBeenCalledWith(0, 0, 200, 100);
+      expect(context.fillStyle).toMatch(/^rgba\(0, 0, 0, /);
+      expect(parseFloat(context.fillStyle.split(',')[3]!)).toBeCloseTo(opacity);
+    }
+    expect(encode).toHaveBeenCalledWith({ type: 'image/png', quality: 0.92 });
+    expect(destroy).toHaveBeenCalledTimes(1);
+  },
+);
 
 it('saves the first frame when the playhead is before the video starts', async () => {
   const input = new Input({
