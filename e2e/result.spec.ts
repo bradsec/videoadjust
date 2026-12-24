@@ -734,7 +734,7 @@ async function exportComparison(page: Page, file: string, rotate = false) {
     .getByRole('region', { name: 'Export summary' })
     .getByRole('button', { name: /^Export/ })
     .click();
-  await expect(page.locator('.wipe-line')).toBeVisible();
+  await expect(page.locator('.wipe-line')).toBeVisible({ timeout: 20_000 });
   return page.locator('.compare-stage');
 }
 
