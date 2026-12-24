@@ -203,3 +203,69 @@ describe('serializeSrt', () => {
     expect(() => serializeSrt(cues)).toThrow(/2 MB/);
   });
 });
+
+describe('mistyped SRT times', () => {
+  const first = '1\n00:00:00,000 --> 00:00:01,000\nFirst\n\n';
+  it.each(['->', '- ->', '\u2192', '\u2014>'])('leaves out a cue whose times use %s', (arrow) => {
+    let skipped = 0;
+    const cues = parseSubtitles(
+      `${first}2\n00:00:01,000 ${arrow} 00:00:02,000\nSecond\n\n3\n00:00:02,000 --> 00:00:03,000\nThird`,
+      () => skipped++,
+    );
+    expect(cues.map((cue) => cue.text)).toEqual(['First', 'Third']);
+    expect(skipped).toBe(1);
+  });
+  it('keeps a number or a time that is part of the text', () => {
+    const [cue] = parseSubtitles(`${first}42\nis the answer at 00:00:01,000`);
+    expect(cue!.text).toBe('First\n\n42\nis the answer at 00:00:01,000');
+  });
+  it('leaves out mistyped times with no blank line, number or end time', () => {
+    const read = (text: string) => {
+      let skipped = 0;
+      return [parseSubtitles(text, () => skipped++).map((cue) => cue.text), skipped];
+    };
+    expect(read(`${first}2\n\n00:00:01,000 -> 00:00:02,000\nSecond`)).toEqual([['First'], 1]);
+    expect(read(`${first}00:00:01,000 -> 00:00:02,000\nSecond`)).toEqual([['First'], 1]);
+    expect(read(`${first}2\n00:00:01,000\nSecond`)).toEqual([['First'], 1]);
+    expect(read(`${first}2\n00:00:01,000 Second`)).toEqual([['First'], 1]);
+    expect(read(`${first.trim()}\n2\n00:00:01,000 -> 00:00:02,000\nSecond`)).toEqual([
+      ['First'],
+      1,
+    ]);
+    expect(read(`Lost\n\n${first}`)).toEqual([['First'], 1]);
+    expect(read('1\n00:00:00,000 --> 00:00:01,000 Lost\nFirst')).toEqual([['First'], 1]);
+  });
+});
+
+describe('SRT cue numbers', () => {
+  const texts = (srt: string) => parseSubtitles(srt).map((cue) => cue.text);
+  const one = '1\n00:00:00,000 --> 00:00:01,000\nHello\n';
+  const two = '2\n00:00:01,000 --> 00:00:02,000\nWorld\n';
+  it('keeps numbers out of the text when blank lines are missing or extra', () => {
+    expect(texts(`${one}\n2\n\n00:00:01,000 --> 00:00:02,000\nWorld`)).toEqual(['Hello', 'World']);
+    expect(texts(`${one}2\n\n00:00:01,000 --> 00:00:02,000\nWorld`)).toEqual(['Hello', 'World']);
+    expect(texts(`${one}\n2\n`)).toEqual(['Hello']);
+    expect(texts(`${one}${two}`)).toEqual(['Hello', 'World']);
+    expect(texts(`${one}\n${two}`.replaceAll('\n', '\r\r\n'))).toEqual(['Hello', 'World']);
+    expect(texts(`${one}\n${two}`.replaceAll('\n', '\n\n'))).toEqual(['Hello', 'World']);
+  });
+  it('counts a missing number and says when a stray number was the only text', () => {
+    expect(texts(`${one}\n00:00:01,000 --> 00:00:02,000\nWorld\n\n3\n`)).toEqual([
+      'Hello',
+      'World',
+    ]);
+    let skipped = 0;
+    const cues = parseSubtitles('1\n00:00:00,000 --> 00:00:01,000\n\n2\n', () => skipped++);
+    expect([cues, skipped]).toEqual([[], 1]);
+  });
+  it('reads a large file of unclosed position codes without freezing', () => {
+    const started = performance.now();
+    parseSubtitles(one + '{\\'.repeat(200_000));
+    expect(performance.now() - started).toBeLessThan(1000);
+  });
+  it('keeps other numbers and unescaped comparisons as text', () => {
+    expect(texts(`${one}\n42\n`)).toEqual(['Hello\n\n42']);
+    expect(texts(`${one}2\n`)).toEqual(['Hello\n2']);
+    expect(texts(`${one}if a < b and c > d <i>x</i>\n`)).toEqual(['Hello\nif a < b and c > d x']);
+  });
+});

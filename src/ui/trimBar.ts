@@ -1,5 +1,5 @@
 import { el, icon } from './dom';
-import { cutsFit } from '../core/cuts';
+import { cutsFit, MIN_CUT } from '../core/cuts';
 import { formatDuration } from './format';
 import { formatTimelineLabel, pickTickStep } from './timelineTicks';
 import { mountCutControls, NO_FOOTAGE, previewSkip, type CutSettings } from './cutControls';
@@ -185,7 +185,7 @@ export function mountTrimBar(
       if (
         time === null ||
         time > duration ||
-        (side === 'start' ? time > value.end - MIN_TRIM_SPAN : time < value.start + MIN_TRIM_SPAN)
+        (side === 'start' ? time > value.end - MIN_CUT : time < value.start + MIN_CUT)
       )
         field.refuse('Enter a time within the clip, keeping at least 0.1 seconds.');
       else if (change(side, time)) field.set(time);

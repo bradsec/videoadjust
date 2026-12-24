@@ -1,7 +1,8 @@
 export type Cut = { start: number; end: number };
 export type Trim = { start: number; end: number };
 
-const MIN_CUT = 0.1;
+/** Shortest cut or kept footage: 0.1 seconds, less a margin for decimal rounding. */
+export const MIN_CUT = 0.1 - 1e-9;
 export const MAX_CUTS = 20;
 
 export function boundCuts(cuts: readonly Cut[] | undefined, duration: number): Cut[] {
@@ -21,7 +22,7 @@ export function normalizeCuts(cuts: readonly Cut[] | undefined, trim: Trim): Cut
       start: Math.max(trim.start, Math.min(trim.end, cut.start)),
       end: Math.max(trim.start, Math.min(trim.end, cut.end)),
     }))
-    .filter((cut) => cut.end - cut.start >= MIN_CUT - 1e-9)
+    .filter((cut) => cut.end - cut.start >= MIN_CUT)
     .sort((a, b) => a.start - b.start);
   const merged: Cut[] = [];
   for (const cut of sorted) {
@@ -30,7 +31,7 @@ export function normalizeCuts(cuts: readonly Cut[] | undefined, trim: Trim): Cut
     else if (merged.length < MAX_CUTS) merged.push({ ...cut });
   }
   let removed = merged.reduce((sum, cut) => sum + cut.end - cut.start, 0);
-  while (merged.length && trim.end - trim.start - removed < MIN_CUT - 1e-9) {
+  while (merged.length && trim.end - trim.start - removed < MIN_CUT) {
     const cut = merged.pop()!;
     removed -= cut.end - cut.start;
   }
@@ -43,9 +44,7 @@ export function cutsFit(trim: Trim, cuts: readonly Cut[]): boolean {
   return cuts.every((cut) => {
     const start = Math.max(trim.start, cut.start);
     const end = Math.min(trim.end, cut.end);
-    return (
-      end - start < MIN_CUT - 1e-9 || applied.some((item) => item.start <= start && item.end >= end)
-    );
+    return end - start < MIN_CUT || applied.some((item) => item.start <= start && item.end >= end);
   });
 }
 

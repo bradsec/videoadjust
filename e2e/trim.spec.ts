@@ -750,3 +750,16 @@ test.describe('with a video loaded', () => {
     await expect(page.getByRole('button', { name: 'Set end to playhead' })).toBeDisabled();
   });
 });
+
+test('typing a trim of exactly 0.1 seconds is accepted', async ({ page }) => {
+  await page.goto('/');
+  await page.setInputFiles('#file', fixture);
+  const inputs = page.locator('.trim-readout input');
+  await inputs.nth(1).fill('0.3');
+  await inputs.nth(1).press('Enter');
+  await inputs.nth(0).fill('0.2');
+  await inputs.nth(0).press('Enter');
+  await expect(inputs.nth(0)).toHaveValue('0:00.2');
+  await expect(inputs.nth(0)).not.toHaveAttribute('aria-invalid', 'true');
+  await expect(inputs.nth(1)).toHaveValue('0:00.3');
+});

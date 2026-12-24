@@ -489,3 +489,23 @@ test('Before cut follows merging, trimming and Reset all', { tag: '@mobile' }, a
   await page.getByRole('button', { name: 'Confirm reset' }).click();
   await expect(before).toHaveCount(0);
 });
+
+test('a cut of exactly 0.1 seconds keeps both typed times', async ({ page }) => {
+  const section = await openCuts(page);
+  const start = section.getByLabel('Cut 1 start', { exact: true });
+  const end = section.getByLabel('Cut 1 end', { exact: true });
+  await section.getByRole('button', { name: 'Add cut' }).click();
+  await start.fill('0.2');
+  await start.press('Enter');
+  await end.fill('0.3');
+  await end.press('Enter');
+  await expect(start).toHaveValue('0:00.2');
+  await expect(end).toHaveValue('0:00.3');
+  // The other order: widen the end, then bring the start back to 0.1 seconds before it.
+  await end.fill('0.8');
+  await end.press('Enter');
+  await start.fill('0.7');
+  await start.press('Enter');
+  await expect(start).toHaveValue('0:00.7');
+  await expect(end).toHaveValue('0:00.8');
+});

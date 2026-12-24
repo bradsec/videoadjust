@@ -211,6 +211,7 @@ test('a refused caption time says why and Escape restores it', async ({ page }) 
   await end.press('Escape');
   await expect(end).toHaveValue('0:01.5');
   await expect(section.locator('.trim-error').first()).toBeHidden();
+  await expect(section.getByRole('status')).toBeHidden();
 
   await end.fill('99');
   await end.press('Enter');
@@ -563,3 +564,40 @@ test('a held click reaches a row that the edit moves', async ({ page }) => {
   await expect(section.locator('.caption-row')).toHaveCount(1);
   expect(await texts(section)).toEqual(['Last']);
 });
+
+for (const change of ['add', 'edit', 'type', 'remove'] as const)
+  test(`an import still being read does not replace a later manual ${change}`, async ({ page }) => {
+    await page.goto('/');
+    await page.setInputFiles('#file', 'tests/fixtures/land-1080p30-aac.mp4');
+    await page.locator('.caption-adjust summary').click();
+    const add = page.getByRole('button', { name: 'Add caption', exact: true });
+    const texts = page.locator('.caption-text');
+    if (change !== 'add') await add.click();
+    await page.evaluate(() => {
+      const read = File.prototype.text;
+      File.prototype.text = async function () {
+        await new Promise((resolve) =>
+          document.addEventListener('release', resolve, { once: true }),
+        );
+        return read.call(this);
+      };
+    });
+    await page.getByLabel('Import captions file').setInputFiles({
+      name: 'late.srt',
+      mimeType: 'text/plain',
+      buffer: Buffer.from('1\n00:00:00,000 --> 00:00:01,000\nFrom the file'),
+    });
+    if (change === 'add') await add.click();
+    if (change === 'edit' || change === 'type') await texts.fill('Typed later');
+    if (change === 'edit') await texts.blur();
+    if (change === 'remove') await page.locator('.caption-row').getByText('Remove').click();
+    await expect(
+      page.getByText('The import stopped because you changed the captions'),
+    ).toBeVisible();
+    await page.evaluate(async () => {
+      document.dispatchEvent(new Event('release'));
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    });
+    if (change === 'remove') await expect(texts).toHaveCount(0);
+    else await expect(texts).toHaveValue(change === 'add' ? 'Caption' : 'Typed later');
+  });

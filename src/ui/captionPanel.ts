@@ -13,6 +13,7 @@ import { el, icon, INSPECTOR_GROUP } from './dom';
 import { mountTimeRows, timeField, type TimeField } from './timeRows';
 
 const SRT_NAME = 'captions-source.srt';
+const CORRECT_TIME = 'Correct the caption time marked below, then save again.';
 
 interface CaptionRow {
   node: HTMLElement;
@@ -129,6 +130,15 @@ export function mountCaptionPanel(
   // Counts imports, so a file still being read when a newer one, a reset or another video
   // replaces it is dropped.
   let importToken = 0;
+  let reading = -1;
+  /** A manual change made while a file is being read wins over the file. */
+  const stopImport = () => {
+    if (reading !== importToken) return;
+    importToken++;
+    report(
+      'The import stopped because you changed the captions. Choose the file again to import it.',
+    );
+  };
   let savedUrl: string | undefined;
   let messages = 0;
   let saveMessage = 0;
@@ -165,9 +175,11 @@ export function mountCaptionPanel(
     if (!selected) return;
     const token = ++importToken;
     if (selected.size > MAX_CAPTION_BYTES) return report('Choose a captions file under 2 MB.');
+    reading = token;
     try {
       const contents = await selected.text();
       if (token !== importToken) return;
+      reading = -1;
       let skipped = 0;
       const cues = parseSubtitles(contents, () => skipped++);
       if (!cues.length) return report('No captions found in that file.');
@@ -181,10 +193,13 @@ export function mountCaptionPanel(
           (skipped ? ` Left out because the file does not give readable times: ${skipped}.` : ''),
       );
     } catch {
-      if (token === importToken) report('Could not read that captions file.');
+      if (token !== importToken) return;
+      reading = -1;
+      report('Could not read that captions file.');
     }
   });
   add.addEventListener('click', () => {
+    stopImport();
     const start = Math.min(video.currentTime || 0, Math.max(0, duration - 0.1));
     commit({
       cues: [...current.cues, { start, end: Math.min(duration, start + 2), text: 'Caption' }],
@@ -194,7 +209,7 @@ export function mountCaptionPanel(
     dropSaved();
     const refused = list.querySelector<HTMLElement>('[aria-invalid="true"]');
     if (refused) {
-      reportSave('Correct the caption time marked below, then save again.');
+      reportSave(CORRECT_TIME);
       refused.focus();
       return;
     }
@@ -225,6 +240,18 @@ export function mountCaptionPanel(
 
   const timeRows = mountTimeRows(list, add, setting);
   let rows: CaptionRow[] = [];
+  const clearCorrected = () => {
+    if (status.textContent === CORRECT_TIME && !list.querySelector('[aria-invalid="true"]'))
+      report('');
+  };
+  list.addEventListener('input', () => {
+    stopImport();
+    timeRows.later(clearCorrected);
+  });
+  // Escape restores a refused time without a change to the captions.
+  list.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape') timeRows.later(clearCorrected);
+  });
   let previewPlayable = true;
 
   function createRow(first: Caption): CaptionRow {
@@ -236,6 +263,7 @@ export function mountCaptionPanel(
     const replace = (next: Caption | null) => {
       const at = current.cues.findIndex((cue) => cueKey(cue) === cueKey(row.cue));
       if (at < 0) return;
+      stopImport();
       if (next) row.cue = next;
       commit({ cues: current.cues.flatMap((cue, i) => (i !== at ? [cue] : next ? [next] : [])) });
     };

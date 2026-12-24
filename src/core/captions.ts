@@ -97,34 +97,77 @@ function decodeEntities(text: string): string {
   });
 }
 
+// Styling tags, karaoke times and `{\an8}` codes. A `<` before a space or number is text.
+const TAGS = /<\/?[a-z][^<>]*>|<\/>|<[\d:.]+>|\{\\[^{}]*\}/gi;
+const isNumber = (line = '') => /^\s*\d+\s*$/.test(line);
+const TWO_TIMES = new RegExp(`^\\s*${TIME.source}.*?${TIME.source}`);
+const STARTS_WITH_TIME = new RegExp(`^\\s*(?:${TIME.source}|\\d+:\\d{1,2}:\\d{2})`);
+
+/** True when a line of cue times also holds words, which are not part of any caption. */
+function hasWordsBesideTimes(line: string): boolean {
+  const [before, after = ''] = line.replace(TIME, '').replace(TIME, '').split('-->');
+  return (
+    /\p{L}/u.test(before!) ||
+    // Position settings look like `X1:100` or `align:start`.
+    after.split(/\s+/).some((word) => /[\p{L}\p{N}]/u.test(word) && !/^\w+:\S+$/.test(word))
+  );
+}
+
 /**
  * Reads SRT or WebVTT text. Styling tags and position codes are removed; cue settings and notes are
- * ignored. In SRT, text after a blank line belongs to the cue before it until the next cue starts.
- * `onSkipped` runs for each other piece of text left out, such as a cue with unreadable times.
+ * ignored. `onSkipped` runs for each other piece of text left out, such as a cue with unreadable
+ * times.
+ *
+ * SRT files often have missing or extra blank lines and mistyped arrows, so an SRT cue starts at a
+ * line of times wherever it is: one with `-->`, one that starts with two times, or one that starts
+ * with a time under a cue number. Everything up to the next cue is its text, except cue numbers.
  */
 export function parseSubtitles(text: string, onSkipped?: () => void): Caption[] {
   const lines = text
     .replace(/^\uFEFF/, '')
-    .replace(/\r\n?/g, '\n')
+    .replace(/\r+\n|\r/g, '\n')
     .split('\n');
   const vtt = lines[0]!.startsWith('WEBVTT');
-  const starts: { name: number; times: number }[] = [];
+  // `name` is the first line that is not text of the cue before.
+  const starts: { name: number; times: number; number: number | null }[] = [];
   let blockStart = 0;
+  let above = -1; // The last line that is not blank.
   let timed = false;
   lines.forEach((line, at) => {
     if (!line.trim()) {
       blockStart = at + 1;
       timed = false;
-    } else if (!timed && line.includes('-->')) {
-      timed = true;
-      // The line above the times is the cue's number or name, not text of the cue before it.
-      starts.push({ name: Math.max(blockStart, at - 1), times: at });
+      return;
     }
+    const last = starts.at(-1);
+    const previous = above;
+    above = at;
+    const adjacent = previous === at - 1;
+    const alone =
+      !lines[previous - 1]?.trim() ||
+      (last && last.number !== null && Number(lines[previous]) === last.number + 1);
+    // Inside a cue's text, or before a blank line, a number is only a cue number in a file that
+    // numbers its cues. It is alone after a blank line, or when it continues the numbering.
+    const numbersCues = !last || last.number !== null;
+    const numbered =
+      isNumber(lines[previous]) && (adjacent ? alone || numbersCues : !vtt && alone && numbersCues);
+    const mistyped = !vtt && (TWO_TIMES.test(line) || (numbered && STARTS_WITH_TIME.test(line)));
+    if (!mistyped && (timed || !line.includes('-->'))) return;
+    // The line above the times is the cue's number or name, not text of the cue before it.
+    const name = numbered ? previous : timed ? at : Math.max(blockStart, at - 1);
+    let number = numbered ? Number(lines[previous]) : null;
+    timed = true;
+    // A cue whose number is missing still counts.
+    if (number === null && last && last.number !== null) number = last.number + 1;
+    starts.push({ name, times: at, number });
   });
   const cues: Caption[] = [];
-  starts.forEach(({ name, times }, index) => {
-    if (!vtt && index && name < times && !/^\s*\d+\s*$/.test(lines[name]!)) onSkipped?.();
-    let body = lines.slice(times + 1, starts[index + 1]?.name).join('\n');
+  if (!vtt && starts.length && lines.slice(0, starts[0]!.name).some((line) => line.trim()))
+    onSkipped?.();
+  starts.forEach(({ name, times, number }, index) => {
+    if (!vtt && name < times && !isNumber(lines[name])) onSkipped?.();
+    const own = lines.slice(times + 1, starts[index + 1]?.name);
+    let body = own.join('\n');
     if (vtt) {
       // An empty line ends a WebVTT cue. Comment and style blocks may follow it.
       const parts = body.split(/\n{2,}/);
@@ -132,14 +175,24 @@ export function parseSubtitles(text: string, onSkipped?: () => void): Caption[] 
       body = body.startsWith('\n') ? '' : parts[0]!;
       for (const other of others)
         if (other.trim() && !/^\s*(NOTE|STYLE|REGION)\b/.test(other)) onSkipped?.();
+    } else if (number !== null) {
+      // A last line that continues the numbering belongs to a cue that is missing.
+      while (own.length && !own.at(-1)!.trim()) own.pop();
+      const last = own.pop();
+      if (isNumber(last) && Number(last) === number + 1 && own.length && !own.at(-1)!.trim()) {
+        body = own.join('\n');
+        // With no other text it may have been the text, so it is not dropped silently.
+        if (!body.trim()) onSkipped?.();
+      }
     }
-    const [from, to] = lines[times]!.split('-->');
+    const line = lines[times]!;
+    const [from, to] = line.split('-->');
     const start = seconds(from ?? '');
     const end = seconds((to ?? '').trim().split(/\s+/)[0] ?? '');
-    const cueText = decodeEntities(body.replace(/<[^>]*>|\{\\[^}]*\}/g, '')).trim();
-    if (!cueText) return;
-    if (start !== null && end !== null && end > start) cues.push({ start, end, text: cueText });
-    else onSkipped?.();
+    if (start === null || end === null || end <= start) return onSkipped?.();
+    if (!vtt && hasWordsBesideTimes(line)) onSkipped?.();
+    const cueText = decodeEntities(body.replace(TAGS, '')).trim();
+    if (cueText) cues.push({ start, end, text: cueText });
   });
   return cues;
 }
@@ -176,7 +229,7 @@ export function serializeSrt(cues: readonly Caption[]): Uint8Array<ArrayBuffer> 
       ms(read.end) !== ms(cue.end)
     )
       throw new Error(
-        `${name} cannot be saved exactly. Remove blank lines, damaged characters, and spaces at the start or end of its text, then save again.`,
+        `${name} cannot be saved exactly. Remove blank lines, lines that look like caption times, damaged characters, and spaces at the start or end of its text, then save again.`,
       );
     return block;
   });

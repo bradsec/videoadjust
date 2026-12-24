@@ -37,8 +37,9 @@ Newest releases appear first. Version numbers match `package.json`.
 - The result comparison, audio result waveform and added-audio waveform follow cuts, and the preview plays the cut fade when no other audio setting is changed.
 - An edit that would leave no footage is refused with a reason, instead of bringing removed footage back.
 - Editing a trim, cut or caption time keeps keyboard focus, no longer swallows the next click, and does not round a time you did not change. An invalid caption time shows why.
-- A captions file still loading when you change video, clear captions or reset is no longer applied, and an image overlay turned off while it loads stays off.
-- SRT files with spaces on blank lines import correctly, text after a blank line inside a caption is kept, and position codes such as `{\an8}` no longer appear in captions.
+- A captions file still loading when you change video, change or clear captions, or reset is no longer applied, and an image overlay turned off while it loads stays off.
+- SRT files with spaces on blank lines import correctly, text after a blank line inside a caption is kept, and position codes such as `{\an8}` no longer appear in captions. Mistyped arrows, missing blank lines and stray numbers no longer put times or cue numbers on the video, and text such as `a < b and c > d` is kept.
+- Typing a trim or cut of exactly 0.1 seconds works and keeps both times.
 - The Resolution menu shows the right size after changing Fit to aspect.
 - Narrow and short screens no longer hide header text or settings, and the GIF summary fits its panel.
 

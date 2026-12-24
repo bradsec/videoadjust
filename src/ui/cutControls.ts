@@ -3,6 +3,7 @@ import {
   keptDuration,
   keptRanges,
   MAX_CUTS,
+  MIN_CUT,
   normalizeCuts,
   type Cut,
   type CutSettings,
@@ -61,7 +62,7 @@ export function mountCutControls(
     const inside = normalizeCuts(cuts, trim).find((cut) => start >= cut.start && start < cut.end);
     if (inside) start = inside.end;
     const next = [...cuts, { start, end: Math.min(trim.end, start + 1) }];
-    if (trim.end - start < 0.1 - 1e-9 || !cutsFit(trim, next))
+    if (trim.end - start < MIN_CUT || !cutsFit(trim, next))
       toast('No room for a cut here. Move the playhead or widen the trim, then try again.');
     else onChange(next);
   });
@@ -128,11 +129,16 @@ export function mountCutControls(
       // Moving one edge past the other carries the cut along at its current length, so
       // setting Start first on a new cut does not fail against its default End.
       const length = cut.end - cut.start;
-      if (time !== null && side === 'start' && time > cut.end - 0.1)
+      if (time !== null && side === 'start' && time > cut.end - MIN_CUT)
         next.end = Math.min(trim.end, time + length);
-      if (time !== null && side === 'end' && time < cut.start + 0.1)
+      if (time !== null && side === 'end' && time < cut.start + MIN_CUT)
         next.start = Math.max(trim.start, time - length);
-      if (time === null || time < trim.start || time > trim.end || next.end - next.start < 0.1) {
+      if (
+        time === null ||
+        time < trim.start ||
+        time > trim.end ||
+        next.end - next.start < MIN_CUT
+      ) {
         fields[side].refuse('Enter a time inside the trim, keeping this cut at least 0.1 seconds.');
         return;
       }
