@@ -721,3 +721,60 @@ test('the video result fits a 320 px wide screen in both compare modes', async (
   await page.getByRole('button', { name: 'Frame', exact: true }).click();
   expect(await overflow()).toBeLessThanOrEqual(0);
 });
+
+async function exportComparison(page: Page, rotate = false) {
+  await forceMemorySink(page);
+  await page.goto('/');
+  await page.setInputFiles('#file', fixture('crop-bands.mp4'));
+  await page.getByRole('button', { name: 'Crop and rotate' }).click();
+  if (rotate) await page.getByLabel('Editor rotation').selectOption('90');
+  else await page.getByLabel('Crop aspect ratio').selectOption('square');
+  await page.getByRole('region', { name: 'Crop and rotate editor' }).getByText('Done').click();
+  await page
+    .getByRole('region', { name: 'Export summary' })
+    .getByRole('button', { name: /^Export/ })
+    .click();
+  await expect(page.locator('.wipe-line')).toBeVisible();
+  return page.locator('.compare-stage');
+}
+
+test('square export covers the centre of the full original @mobile', async ({ page }) => {
+  const stage = await exportComparison(page);
+  const box = (await stage.boundingBox())!;
+  const original = (await stage.locator('video').first().boundingBox())!;
+  const output = (await stage.locator('.compare-new').boundingBox())!;
+  expect(original).toEqual(box);
+  expect(Math.abs(box.height - (box.width * 9) / 16)).toBeLessThan(1);
+  expect(Math.abs(output.x - box.x - (box.width * 140) / 640)).toBeLessThan(1);
+  expect(output.y).toBeCloseTo(box.y, 0);
+  expect(output.width).toBeCloseTo(box.height, 0);
+  expect(output.height).toBeCloseTo(box.height, 0);
+});
+
+test('the same red picture point stays red across the wipe', async ({ page }) => {
+  const stage = await exportComparison(page, true);
+  const knob = stage.getByRole('slider');
+  for (const key of ['End', 'Home']) {
+    await knob.press(key);
+    const png = await stage.screenshot();
+    const [red, green, blue] = await page.evaluate(async (data) => {
+      const image = new Image();
+      image.src = 'data:image/png;base64,' + data;
+      await image.decode();
+      const ctx = document.createElement('canvas').getContext('2d')!;
+      ctx.drawImage(
+        image,
+        Math.floor(image.width * 0.65),
+        Math.floor(image.height * 0.16),
+        1,
+        1,
+        0,
+        0,
+        1,
+        1,
+      );
+      return Array.from(ctx.getImageData(0, 0, 1, 1).data);
+    }, png.toString('base64'));
+    expect(red!).toBeGreaterThan(Math.max(green!, blue!) + 80);
+  }
+});

@@ -298,6 +298,7 @@ export function renderResult(
     originalUrl = state.previewProxyUrl ?? URL.createObjectURL(state.file);
     compare = mountCompare(host, {
       original: originalUrl,
+      settings: state.settings,
       output: output.url,
       originalInfo: source,
       outputInfo: output.info,

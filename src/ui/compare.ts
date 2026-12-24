@@ -1,5 +1,7 @@
 import { LONG_EDGE_CAP } from '../core/autoSettings';
-import type { SourceInfo } from '../core/types';
+import { fitContent } from '../core/fit';
+import { normalizeCrop, rotatedSize } from '../core/videoGeometry';
+import type { CropRect, Settings, SourceInfo } from '../core/types';
 import { el, icon } from './dom';
 import { formatDuration } from './format';
 
@@ -40,7 +42,46 @@ export function compareByDefault(source: SourceInfo, previewCopy: boolean): bool
   return !previewCopy && !(v && Math.max(v.displayWidth, v.displayHeight) > LONG_EDGE_CAP);
 }
 
+type Size = { width: number; height: number };
+
+export function compareLayout(
+  source: Size,
+  size: Size,
+  edit: Settings['transform'],
+  fitted: boolean,
+) {
+  const rotate = edit?.rotate ?? 0;
+  const frame = rotatedSize(source.width, source.height, rotate);
+  const crop = normalizeCrop(frame.width, frame.height, edit?.crop ?? 'original', edit?.rect) ?? {
+    ...frame,
+    left: 0,
+    top: 0,
+  };
+  const content = fitted ? fitContent(crop, size).content : { ...size, left: 0, top: 0 };
+  // Undo each axis separately because export rounds both dimensions to even pixels.
+  const x = crop.left - (content.left * crop.width) / content.width;
+  const y = crop.top - (content.top * crop.height) / content.height;
+  const width = (size.width * crop.width) / content.width;
+  const height = (size.height * crop.height) / content.height;
+  const left = Math.min(0, x);
+  const top = Math.min(0, y);
+  return {
+    stage: {
+      width: Math.max(frame.width, x + width) - left,
+      height: Math.max(frame.height, y + height) - top,
+    },
+    original: {
+      ...source,
+      left: (frame.width - source.width) / 2 - left,
+      top: (frame.height - source.height) / 2 - top,
+    },
+    output: { left: x - left, top: y - top, width, height },
+    transform: `scaleX(${edit?.flip ? -1 : 1}) rotate(${rotate}deg)`,
+  };
+}
+
 export interface CompareOptions {
+  settings?: Pick<Settings, 'transform' | 'fit'>;
   /** Object URLs; the caller owns and revokes them. */
   original: string;
   output: string;
@@ -93,7 +134,46 @@ export function mountCompare(host: HTMLElement, opts: CompareOptions): { destroy
   knob.setAttribute('aria-valuemax', '100');
   knob.title = 'Drag to compare original and new';
   knob.append(icon('i-wipe'));
-  stage.append(original, output, tagOriginal, tagNew, line, knob);
+  const source = opts.originalInfo.video;
+  const { transform, fit } = opts.settings ?? {};
+  const fitted = !!fit && fit.aspect !== 'off';
+  const edited =
+    fitted ||
+    transform?.rotate ||
+    transform?.flip ||
+    transform?.rect ||
+    (transform && transform.crop !== 'original');
+  const layout =
+    source && ov && edited
+      ? compareLayout(
+          { width: source.displayWidth, height: source.displayHeight },
+          { width: ov.displayWidth, height: ov.displayHeight },
+          transform,
+          fitted,
+        )
+      : null;
+  const wipe = layout ? el('div', 'compare-wipe') : output;
+  if (layout) wipe.append(output);
+
+  function applyLayout(active: boolean) {
+    if (!layout || !ov) return;
+    const { width, height } = layout.stage;
+    stage.style.aspectRatio = active
+      ? `${width} / ${height}`
+      : `${ov.displayWidth} / ${ov.displayHeight}`;
+    stage.style.setProperty('--compare-ratio', active ? String(width / height) : '');
+    stage.classList.toggle('aligned', active);
+    function place(video: HTMLVideoElement, rect: CropRect) {
+      video.style.left = active ? `${(100 * rect.left) / width}%` : '';
+      video.style.top = active ? `${(100 * rect.top) / height}%` : '';
+      video.style.width = active ? `${(100 * rect.width) / width}%` : '';
+      video.style.height = active ? `${(100 * rect.height) / height}%` : '';
+    }
+    place(original, layout.original);
+    place(output, layout.output);
+    original.style.transform = active ? layout.transform : '';
+  }
+  stage.append(original, wipe, tagOriginal, tagNew, line, knob);
 
   const note = el('p', 'compare-note');
   note.hidden = true;
@@ -134,7 +214,7 @@ export function mountCompare(host: HTMLElement, opts: CompareOptions): { destroy
 
   function setPosition(value: number): void {
     position = Math.min(100, Math.max(0, value));
-    output.style.clipPath = originalPlayable ? `inset(0 0 0 ${position}%)` : 'none';
+    wipe.style.clipPath = originalPlayable ? `inset(0 0 0 ${position}%)` : 'none';
     line.style.left = `${position}%`;
     knob.style.left = `${position}%`;
     placeTags();
@@ -169,6 +249,7 @@ export function mountCompare(host: HTMLElement, opts: CompareOptions): { destroy
 
   function hideOriginal(message: string): void {
     originalPlayable = false;
+    applyLayout(false);
     original.pause();
     original.removeAttribute('src');
     original.load();
@@ -192,6 +273,7 @@ export function mountCompare(host: HTMLElement, opts: CompareOptions): { destroy
     // The MIME type carries the codecs, so an empty answer catches e.g. HEVC on Chromium before
     // any bytes load; the error listener catches the rest.
     if (!canPlaySource(original, opts.originalInfo)) return showOriginalUnplayable();
+    applyLayout(true);
     original.hidden = false;
     for (const node of [tagOriginal, line, knob]) node.hidden = false;
     note.hidden = true;

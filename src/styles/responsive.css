@@ -137,6 +137,7 @@
   .compare-stage,
   .stage {
     max-height: 60vh;
+    --compare-height: 60vh;
   }
   /* The mode switch takes the full row, so mode and transport stack as one block. */
   .compare-bar .seg {
@@ -294,6 +295,7 @@
   .is-theater .result .compare-stage {
     /* Header, toggle row and compare bar stay on screen. */
     max-height: calc(100dvh - 260px);
+    --compare-height: calc(100dvh - 260px);
   }
   .is-theater .live-preview-stage {
     /* JS measures the stage's top edge and playback bar, including wrapped controls. */
@@ -455,6 +457,7 @@
   }
   .compare-stage {
     max-height: 70vh;
+    --compare-height: 70vh;
   }
 }
 

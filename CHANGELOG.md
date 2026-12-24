@@ -2,6 +2,12 @@
 
 Newest releases appear first. Version numbers match `package.json`.
 
+## [0.31.3] - 2026-12-24
+
+### Fixed
+
+- The result comparison lines up cropped, rotated, mirrored and fitted videos with the original and dims the areas removed by cropping.
+
 ## [0.31.2] - 2026-12-24
 
 ### Fixed

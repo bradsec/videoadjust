@@ -129,6 +129,20 @@
   user-select: none;
   -webkit-user-select: none;
 }
+.compare-stage.aligned {
+  max-width: calc(var(--compare-height, 70vh) * var(--compare-ratio));
+  justify-self: center;
+}
+.aligned .compare-video {
+  object-fit: fill;
+}
+.compare-wipe {
+  position: absolute;
+  inset: 0;
+}
+.aligned .compare-wipe {
+  background: rgb(0 0 0 / 55%);
+}
 .compare-video {
   position: absolute;
   inset: 0;
