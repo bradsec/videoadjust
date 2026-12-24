@@ -16,6 +16,7 @@ Newest releases appear first. Version numbers match `package.json`.
 - Choose another video keeps the current project until you pick a file, and asks first if there are edits. Start over asks first when the new file has not been downloaded, and the browser warns before closing with unsaved work.
 - Extract audio always takes only the primary audio track. M4A files used to include every track.
 - Add cut inside an existing cut extends it, and the app says when there is no room or the 20-cut limit is reached.
+- Importing captions says how many were shortened to 500 characters or left out.
 - Every menu shows an arrow, reset buttons are available only when there is something to reset, and labels use Australian spelling.
 - Mediabunny and its AAC, MP3 and AC-3 extension packages are upgraded from 1.66.0 to 1.66.8. The local patch for WebKit AAC audio is gone, because Mediabunny now includes the fix.
 - Fonts, build tools and test tools are updated, which clears all known security advisories in the development tools.
@@ -37,7 +38,7 @@ Newest releases appear first. Version numbers match `package.json`.
 - An edit that would leave no footage is refused with a reason, instead of bringing removed footage back.
 - Editing a trim, cut or caption time keeps keyboard focus, no longer swallows the next click, and does not round a time you did not change. An invalid caption time shows why.
 - A captions file still loading when you change video, clear captions or reset is no longer applied, and an image overlay turned off while it loads stays off.
-- SRT files with spaces on blank lines import correctly, and position codes such as `{\an8}` no longer appear in captions.
+- SRT files with spaces on blank lines import correctly, text after a blank line inside a caption is kept, and position codes such as `{\an8}` no longer appear in captions.
 - The Resolution menu shows the right size after changing Fit to aspect.
 - Narrow and short screens no longer hide header text or settings, and the GIF summary fits its panel.
 
