@@ -5,6 +5,7 @@ const mock = vi.hoisted(() => ({
   video: null as null | Record<string, unknown>,
   audio: null as null | Record<string, unknown>,
   otherAudio: [] as Record<string, unknown>[],
+  matroska: false,
   dispose: vi.fn(),
 }));
 
@@ -15,6 +16,10 @@ vi.mock('mediabunny', async (importOriginal) => ({
     getPrimaryVideoTrack = async () => mock.video;
     getPrimaryAudioTrack = async () => mock.audio;
     getAudioTracks = async () => [...mock.otherAudio, ...(mock.audio ? [mock.audio] : [])];
+    getFormat = async () => (await import('mediabunny'))[mock.matroska ? 'MATROSKA' : 'MP4'];
+    getDurationFromMetadata = async () => 3;
+    getVideoTracks = async () => [mock.video];
+    getFirstTimestamp = async () => 1;
     getMimeType = async () => 'video/mp4';
     computeDuration = async () => 3;
   },
@@ -29,6 +34,7 @@ const audio = () => ({
 });
 
 beforeEach(() => {
+  mock.matroska = false;
   mock.video = null;
   mock.audio = null;
   mock.otherAudio = [];
@@ -36,6 +42,31 @@ beforeEach(() => {
 });
 
 describe('readSource', () => {
+  it('subtracts every audio track from the Matroska bitrate over the active span', async () => {
+    mock.matroska = true;
+    const stats = vi.fn(audio().computePacketStats);
+    mock.audio = { ...audio(), computePacketStats: stats };
+    mock.otherAudio = [{ ...audio(), computePacketStats: stats }];
+    mock.video = {
+      getCodec: async () => 'avc',
+      getCodecParameterString: async () => 'avc1.640028',
+      canDecode: async () => true,
+      getDisplayWidth: async () => 1920,
+      getDisplayHeight: async () => 1080,
+      getRotation: async () => 0,
+      computePacketStats: async () => ({
+        packetCount: 256,
+        averagePacketRate: 30,
+        averageBitrate: 2e6,
+      }),
+      computeFrameRateMetrics: async () => ({ underlyingFrameRate: 30 }),
+      hasHighDynamicRange: async () => false,
+    };
+    const { info } = await readSource(new File([new Uint8Array(500_000)], 'clip.mkv'));
+    expect(stats.mock.calls).toEqual([[256], [256]]);
+    expect(info.video?.bitrate).toBe(1_744_000);
+  });
+
   it('derives VFR and HDR from bounded track probes', async () => {
     const frameMetrics = vi.fn(async () => ({ underlyingFrameRate: null }));
     mock.video = {

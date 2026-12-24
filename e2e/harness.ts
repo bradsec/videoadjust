@@ -34,6 +34,7 @@ export type ConvertResult =
   | {
       ok: true;
       output: SourceInfo;
+      videoTracks?: number;
       outputBytes: number;
       reportedBytes: number;
       lastProgress: number;
@@ -292,13 +293,16 @@ const harness = {
       await job.done;
       const blob = await sink.finish();
       if (!blob) throw new Error('Memory sink returned no blob');
-      const { info } = await readSource(new File([blob], 'out', { type: mime }));
+      const { info, input: result } = await readSource(new File([blob], 'out', { type: mime }));
+      const videoTracks = (await result.getVideoTracks()).length;
+      result.dispose();
       const pixelSamples = samplePixels
         ? await sampleVideoPixels(blob, points, sampleAt)
         : undefined;
       return {
         ok: true,
         output: info,
+        videoTracks,
         outputBytes: blob.size,
         reportedBytes,
         lastProgress,

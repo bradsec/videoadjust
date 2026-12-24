@@ -2,6 +2,13 @@
 
 Newest releases appear first. Version numbers match `package.json`.
 
+## [0.31.2] - 2026-12-24
+
+### Fixed
+
+- Large MKV, WebM and MPEG-TS videos open faster, because the app no longer reads the whole file first.
+- Files with several video tracks export only the one shown in the preview, so the result stays within the target size.
+
 ## [0.31.1] - 2026-12-24
 
 ### Fixed

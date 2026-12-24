@@ -1,4 +1,12 @@
-import { ALL_FORMATS, BlobSource, Input, type FrameRateMetrics } from 'mediabunny';
+import {
+  ALL_FORMATS,
+  BlobSource,
+  Input,
+  MATROSKA,
+  WEBM,
+  MPEG_TS,
+  type FrameRateMetrics,
+} from 'mediabunny';
 import { canDecodeAudioTrack } from './capabilities';
 import type { SourceInfo } from './types';
 
@@ -54,6 +62,10 @@ async function describe(file: File, input: Input): Promise<SourceInfo> {
     });
   }
 
+  const format = await input.getFormat();
+  const sampled = format === MATROSKA || format === WEBM || format === MPEG_TS;
+  const limit = sampled ? SAMPLE_PACKET_COUNT : undefined;
+  let sampledVideo = false;
   const video = videoTrack
     ? await (async () => {
         const [
@@ -73,12 +85,13 @@ async function describe(file: File, input: Input): Promise<SourceInfo> {
           videoTrack.getDisplayWidth(),
           videoTrack.getDisplayHeight(),
           videoTrack.getRotation(),
-          videoTrack.computePacketStats(),
+          videoTrack.computePacketStats(limit),
           videoTrack
             .computeFrameRateMetrics({ targetPacketCount: SAMPLE_PACKET_COUNT })
             .catch(() => null),
           videoTrack.hasHighDynamicRange().catch(() => null),
         ]);
+        sampledVideo = sampled && stats.packetCount >= SAMPLE_PACKET_COUNT;
         return {
           codec,
           codecString,
@@ -100,7 +113,7 @@ async function describe(file: File, input: Input): Promise<SourceInfo> {
           canDecodeAudioTrack(audioTrack),
           audioTrack.getNumberOfChannels(),
           audioTrack.getSampleRate(),
-          audioTrack.computePacketStats(),
+          audioTrack.computePacketStats(limit),
         ]);
         return {
           codec,
@@ -120,7 +133,7 @@ async function describe(file: File, input: Input): Promise<SourceInfo> {
       const [codec, decodable, stats] = await Promise.all([
         track.getCodec(),
         canDecodeAudioTrack(track),
-        track.computePacketStats(),
+        track.computePacketStats(limit),
       ]);
       return {
         codec,
@@ -149,8 +162,20 @@ async function describe(file: File, input: Input): Promise<SourceInfo> {
 
   const [containerMime, durationSec] = await Promise.all([
     input.getMimeType(),
-    input.computeDuration(),
+    sampled
+      ? input.getDurationFromMetadata().then((duration) => duration ?? input.computeDuration())
+      : input.computeDuration(),
   ]);
+  // Opening packets can be much larger than average. Use the whole file budget for long clips.
+  if (video && sampledVideo && (await input.getVideoTracks()).length === 1) {
+    const span = durationSec - (await input.getFirstTimestamp());
+    const audioRate = otherAudio.reduce(
+      (sum, track) => sum + (track.bitrate ?? 0),
+      audio?.bitrate ?? 0,
+    );
+    const rate = Math.round((file.size * 8) / span - audioRate);
+    if (Number.isFinite(rate) && rate > 0) video.bitrate = rate;
+  }
   return {
     name: file.name,
     sizeBytes: file.size,

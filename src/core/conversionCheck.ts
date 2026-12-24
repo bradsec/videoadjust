@@ -39,7 +39,8 @@ export async function initConversion(
   output: Output,
 ): Promise<{ conversion: Conversion; audioSource?: AudioSampleSource }> {
   const custom = job.customAudio;
-  const { tags, ...trackOptions } = job.options;
+  const { tags, video, ...trackOptions } = job.options;
+  const primaryVideo = await input.getPrimaryVideoTrack();
   const audioSource = custom ? new AudioSampleSource(custom.encoding) : undefined;
   if (audioSource) output.addAudioTrack(audioSource);
   const conversion = await Conversion.init({
@@ -47,6 +48,13 @@ export async function initConversion(
     output,
     // The custom-audio path sets tags on the output itself.
     ...(custom ? trackOptions : { ...trackOptions, tags }),
+    // Selecting primary tracks globally would also drop secondary audio.
+    video: (track, index) =>
+      track !== primaryVideo
+        ? { discard: true }
+        : typeof video === 'function'
+          ? video(track, index)
+          : video,
     showWarnings: false,
     ...(custom ? { composable: true, tracks: 'primary' } : {}),
   });

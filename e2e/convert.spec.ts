@@ -37,8 +37,8 @@ async function convert(page: Page, settings: Settings, cancelAt?: CancelAt) {
   ] as const);
 }
 
-/** Copies a fixture into an MP4 that repeats its audio track. */
-async function withAudioTracks(name: string, count: number): Promise<Buffer> {
+/** Copies a fixture into an MP4 that repeats its tracks. */
+async function withTracks(name: string, count: number, videos = 1): Promise<Buffer> {
   const input = new Input({
     source: new BufferSource(await readFile(fixture(name))),
     formats: ALL_FORMATS,
@@ -47,17 +47,18 @@ async function withAudioTracks(name: string, count: number): Promise<Buffer> {
   const audio = (await input.getPrimaryAudioTrack())!;
   const target = new BufferTarget();
   const output = new Output({ format: new Mp4OutputFormat(), target });
-  const videoSource = new EncodedVideoPacketSource((await video.getCodec())!);
+  const codec = (await video.getCodec())!;
+  const videoSources = Array.from({ length: videos }, () => new EncodedVideoPacketSource(codec));
   const audioSources = Array.from({ length: count }, () => new EncodedAudioPacketSource('aac'));
-  output.addVideoTrack(videoSource);
+  for (const source of videoSources) output.addVideoTrack(source);
   for (const source of audioSources) output.addAudioTrack(source);
   await output.start();
   const videoMeta = { decoderConfig: (await video.getDecoderConfig())! };
   const audioMeta = { decoderConfig: (await audio.getDecoderConfig())! };
   const copyVideo = async () => {
     for await (const packet of new EncodedPacketSink(video).packets())
-      await videoSource.add(packet, videoMeta);
-    videoSource.close();
+      await Promise.all(videoSources.map((source) => source.add(packet, videoMeta)));
+    for (const source of videoSources) source.close();
   };
   const copyAudio = async () => {
     for await (const packet of new EncodedPacketSink(audio).packets())
@@ -105,11 +106,23 @@ test.describe('video conversion', () => {
     expect(result.reportedBytes).toBe(result.outputBytes);
   });
 
+  test('target export keeps one video and both audio tracks', async ({ page }) => {
+    await page.setInputFiles('#file', {
+      name: 'multiple.mp4',
+      mimeType: 'video/mp4',
+      buffer: await withTracks('land-1080p30-aac.mp4', 2, 2),
+    });
+    const result = ok(await convert(page, { ...hd, targetSizeMB: 0.15 }));
+    expect.soft(result.videoTracks).toBe(1);
+    expect(result.output.otherAudio).toHaveLength(1);
+    expect(result.outputBytes).toBeLessThanOrEqual(150_000);
+  });
+
   test('target export covers every audio track it keeps', async ({ page }) => {
     await page.setInputFiles('#file', {
       name: 'eight-tracks.mp4',
       mimeType: 'video/mp4',
-      buffer: await withAudioTracks('land-1080p30-aac.mp4', 8),
+      buffer: await withTracks('land-1080p30-aac.mp4', 8),
     });
     const result = ok(await convert(page, { ...hd, targetSizeMB: 0.3 }));
     expect(result.output.otherAudio).toHaveLength(7);
