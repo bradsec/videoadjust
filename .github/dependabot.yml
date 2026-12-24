@@ -1,0 +1,30 @@
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 2
+    ignore:
+      # Update together with the browser image in workflows/tests.yml.
+      - dependency-name: '@playwright/test'
+      - dependency-name: '@types/node'
+        update-types: ['version-update:semver-major']
+      # typescript-eslint sets the highest TypeScript version that works.
+      - dependency-name: typescript
+        update-types: ['version-update:semver-major', 'version-update:semver-minor']
+    groups:
+      # Before merging, update the versions and FFmpeg commit in THIRD-PARTY-LICENSES.txt.
+      mediabunny:
+        patterns: ['mediabunny', '@mediabunny/*']
+      other-packages:
+        patterns: ['*']
+        update-types: ['minor', 'patch']
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 1
+    groups:
+      actions:
+        patterns: ['*']
