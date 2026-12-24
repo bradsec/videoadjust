@@ -403,6 +403,7 @@ export function settingsChangeCount(
         ? {
             targetSizeMB: current.targetSizeMB,
             trim: current.trim,
+            cuts: current.cuts,
             passthrough: current.passthrough,
           }
         : {}),

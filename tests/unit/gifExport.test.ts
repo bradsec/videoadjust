@@ -1,10 +1,13 @@
-import { describe, expect, it } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { CanvasSink, Input, ALL_FORMATS, BufferSource, EncodedPacketSink } from 'mediabunny';
+import { describe, expect, it, vi } from 'vitest';
 import {
   autoGifSettings,
   gifBudgetError,
   gifCropGeometry,
   gifDimensions,
   gifFramePlan,
+  exportGif,
   gifFrameRates,
   gifPlaybackSeconds,
   gifOutputName,
@@ -152,6 +155,51 @@ describe('GIF frames', () => {
     expect(gifPlaybackSeconds(trim, 2, 'forever', cuts)).toBe(2);
     expect(gifFramePlan(trim, 2, 'boomerang', cuts).timestamps).toEqual([0, 0.5, 2, 2.5, 2, 0.5]);
   });
+
+  it.each([
+    { start: 0, cuts: [{ start: 1, end: 62 / 30 }], index: 10, expected: 2.067 },
+    { start: 5 / 30, cuts: [], index: 0, expected: 0.167 },
+  ])(
+    'requests the kept Matroska packet at $expected s',
+    async ({ start, cuts, index, expected }) => {
+      vi.stubGlobal(
+        'Worker',
+        class extends EventTarget {
+          terminate() {}
+        },
+      );
+      const requests = vi
+        .spyOn(CanvasSink.prototype, 'canvasesAtTimestamps')
+        .mockImplementation(async function* () {
+          yield null;
+        });
+      const input = new Input({
+        formats: ALL_FORMATS,
+        source: new BufferSource(readFileSync('tests/fixtures/counter-30fps-ms.mkv')),
+      });
+      try {
+        const track = (await input.getPrimaryVideoTrack())!;
+        const info = source();
+        await expect(
+          exportGif(
+            input,
+            info,
+            { ...autoGifSettings(info)!, trim: { start, end: 3 }, fps: 10, cuts },
+            undefined,
+            new AbortController().signal,
+            () => {},
+          ),
+        ).rejects.toThrow('could not be decoded');
+        const times = requests.mock.calls[0]![0] as number[];
+        const packet = await new EncodedPacketSink(track).getPacket(times[index]!);
+        expect(packet?.timestamp).toBe(expected);
+      } finally {
+        requests.mockRestore();
+        vi.unstubAllGlobals();
+        input.dispose();
+      }
+    },
+  );
 
   it('samples the first kept frame at a join despite rounding', () => {
     // 0.8 - 0.2 is a hair above 6 / 10, which used to land on the first removed frame.

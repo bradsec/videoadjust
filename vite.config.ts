@@ -54,18 +54,23 @@ function precacheList(): Plugin {
     configResolved(config) {
       outDir = config.build.outDir;
     },
-    writeBundle() {
+    writeBundle(_options, bundle) {
       const files = walk(outDir)
         .map((full) => relative(outDir, full).split(sep).join('/'))
         .filter((path) => !NOT_PRECACHED(path))
         .sort();
       const urls = ['./', ...files.map((path) => `./${path}`)];
+      const hashed = urls.filter(
+        (url) =>
+          Object.hasOwn(bundle, url.slice(2)) && /^\.\/assets\/[^/]+-[\w-]{8}\.\w+$/.test(url),
+      );
       const hash = createHash('sha256');
       for (const path of files) hash.update(path).update(readFileSync(join(outDir, path)));
       const version = `${pkg.version}-${hash.digest('hex').slice(0, 10)}`;
       const swPath = join(outDir, 'sw.js');
       const sw = readFileSync(swPath, 'utf8')
         .replace('__VA_VERSION__', version)
+        .replace('__VA_HASHED__', hashed.join('\\n'))
         .replace('__VA_PRECACHE__', urls.join('\\n'));
       writeFileSync(swPath, sw);
     },
@@ -85,16 +90,24 @@ export default defineConfig({
   worker: { format: 'es' },
   build: {
     assetsInlineLimit: 0,
-    // e2e-only second entry; absent from the deployed build.
-    rollupOptions:
-      process.env.VA_E2E === '1'
-        ? {
-            input: {
+    rolldownOptions: {
+      // e2e-only second entry; absent from the deployed build.
+      input:
+        process.env.VA_E2E === '1'
+          ? {
               main: fileURLToPath(new URL('./index.html', import.meta.url)),
               harness: fileURLToPath(new URL('./e2e/harness.html', import.meta.url)),
-            },
-          }
-        : undefined,
+            }
+          : undefined,
+      output: {
+        codeSplitting: {
+          groups: [
+            // Keep lazy codecs independent of app edits.
+            { name: 'media', test: /[\\/]mediabunny[\\/]|vite\/preload-helper\.js$/ },
+          ],
+        },
+      },
+    },
   },
   plugins: [shipLicences(), precacheList(), appVersion()],
 });
