@@ -2,8 +2,7 @@
 
 Mode: full overhaul of the web UI. Screens, flow, features and copy voice
 stay frozen. Layout, hierarchy, header, footer and the whole palette change.
-Mockup: `docs/mockups/overhaul.html`. Renders: `docs/mockups/overhaul/*.png`
-(regenerate with `node scripts/render-overhaul.mjs`).
+The mockups were removed on 2026-12-24 and remain in the git history before 0.31.1.
 
 ## Audit of the current UI (what drove the changes)
 

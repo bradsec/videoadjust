@@ -1,5 +1,5 @@
-/* App shell and screens. Spec: docs/design/2026-10-22-videoadjust-design-system.md; desktop
-   reference: docs/mockups/workspace-prepare.html. Every screen is one workspace: a canvas
+/* App shell and screens. Spec: docs/design/2026-10-22-videoadjust-design-system.md.
+   Every screen is one workspace: a canvas
    (video, trim, comparison or player) and an inspector card (summary, action, settings).
    Phone under 700px: one column, full-bleed video, the action docked to the viewport foot.
    Tablet 700 to 1099px: one column, the dock sticks to the viewport foot inside the card.
