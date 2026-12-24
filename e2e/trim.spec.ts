@@ -641,6 +641,16 @@ test.describe('with a video loaded', () => {
     await expect(page.getByRole('slider', { name: 'End' })).toHaveAttribute('aria-valuenow', '2');
   });
 
+  test('Set replaces refused text when the playhead is already at that time', async ({ page }) => {
+    const start = page.getByRole('textbox', { name: 'Trim start' });
+    await start.fill('abc');
+    await start.press('Enter');
+    await expect(start).toHaveAttribute('aria-invalid', 'true');
+    await page.getByRole('button', { name: 'Set start to playhead' }).click();
+    await expect(start).toHaveValue('0:00.0');
+    await expect(page.locator('#trim-start-error')).toBeHidden();
+  });
+
   test('trim readouts keep controls together and align to section edges', async ({ page }) => {
     const groups = page.locator('.trim-readout');
     for (const viewport of [

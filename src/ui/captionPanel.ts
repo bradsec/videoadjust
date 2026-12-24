@@ -1,6 +1,7 @@
 import {
   DEFAULT_CAPTIONS,
   MAX_CAPTION_BYTES,
+  MAX_CAPTION_TEXT,
   MAX_CAPTIONS,
   normalizeCaptions,
   parseSubtitles,
@@ -129,16 +130,29 @@ export function mountCaptionPanel(
   // replaces it is dropped.
   let importToken = 0;
   let savedUrl: string | undefined;
+  let messages = 0;
+  let saveMessage = 0;
+  /** Withdraws the saved file at once, but keeps the layout still until a press has ended. */
   const dropSaved = () => {
-    if (!savedUrl) return;
-    URL.revokeObjectURL(savedUrl);
-    savedUrl = undefined;
-    link.replaceChildren();
-    report('');
+    if (savedUrl) {
+      URL.revokeObjectURL(savedUrl);
+      savedUrl = undefined;
+      link.querySelector('a')?.removeAttribute('href');
+    }
+    const stale = saveMessage === messages ? saveMessage : null;
+    timeRows.later(() => {
+      if (!savedUrl) link.replaceChildren();
+      if (stale === messages) report('');
+    });
   };
   const report = (text: string) => {
+    messages++;
     status.textContent = text;
     status.hidden = !text;
+  };
+  const reportSave = (text: string) => {
+    report(text);
+    saveMessage = messages;
   };
   reset.addEventListener('click', () => {
     importToken++;
@@ -152,14 +166,19 @@ export function mountCaptionPanel(
     const token = ++importToken;
     if (selected.size > MAX_CAPTION_BYTES) return report('Choose a captions file under 2 MB.');
     try {
-      const cues = parseSubtitles(await selected.text());
+      const contents = await selected.text();
       if (token !== importToken) return;
+      let skipped = 0;
+      const cues = parseSubtitles(contents, () => skipped++);
       if (!cues.length) return report('No captions found in that file.');
       commit({ cues });
+      const cut = cues.filter((cue) => cue.text.length > MAX_CAPTION_TEXT).length;
       report(
-        cues.length > MAX_CAPTIONS
+        (cues.length > MAX_CAPTIONS
           ? `Imported the first ${MAX_CAPTIONS} of ${cues.length} captions.`
-          : `Imported ${cues.length} caption${cues.length === 1 ? '' : 's'}.`,
+          : `Imported ${cues.length} caption${cues.length === 1 ? '' : 's'}.`) +
+          (cut ? ` Shortened to ${MAX_CAPTION_TEXT} characters: ${cut}.` : '') +
+          (skipped ? ` Left out because the file does not give readable times: ${skipped}.` : ''),
       );
     } catch {
       if (token === importToken) report('Could not read that captions file.');
@@ -175,7 +194,7 @@ export function mountCaptionPanel(
     dropSaved();
     const refused = list.querySelector<HTMLElement>('[aria-invalid="true"]');
     if (refused) {
-      report('Correct the caption time marked below, then save again.');
+      reportSave('Correct the caption time marked below, then save again.');
       refused.focus();
       return;
     }
@@ -183,7 +202,7 @@ export function mountCaptionPanel(
     try {
       bytes = serializeSrt(current.cues);
     } catch (error) {
-      report(error instanceof Error ? error.message : 'Could not save the captions.');
+      reportSave(error instanceof Error ? error.message : 'Could not save the captions.');
       return;
     }
     savedUrl = URL.createObjectURL(new Blob([bytes], { type: 'application/x-subrip' }));
@@ -192,7 +211,7 @@ export function mountCaptionPanel(
     download.download = SRT_NAME;
     link.replaceChildren(download);
     download.click();
-    report(`${SRT_NAME} is ready. If it did not download, choose Download captions.`);
+    reportSave(`${SRT_NAME} is ready. If it did not download, choose Download captions.`);
   });
   size.node.addEventListener('change', () =>
     commit({ size: size.node.value as CaptionSettings['size'] }),
@@ -204,7 +223,7 @@ export function mountCaptionPanel(
     commit({ background: background.node.value as CaptionSettings['background'] }),
   );
 
-  const timeRows = mountTimeRows(list, add);
+  const timeRows = mountTimeRows(list, add, setting);
   let rows: CaptionRow[] = [];
   let previewPlayable = true;
 

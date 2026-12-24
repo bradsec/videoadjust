@@ -135,26 +135,32 @@ test('a captions file still being read does not reach a different video', async 
   expect(await texts(section)).toEqual([]);
 });
 
-test('Reset all drops a captions file still being read', async ({ page }) => {
-  const section = await openCaptions(page, srt);
-  await page.evaluate(() => {
-    const read = File.prototype.text;
-    File.prototype.text = async function () {
-      await new Promise((resolve) => document.addEventListener('release', resolve, { once: true }));
-      document.body.dataset.released = 'yes';
-      return read.call(this);
-    };
+for (const how of ['Reset all', 'Clear'])
+  test(`${how} drops a captions file still being read`, async ({ page }) => {
+    const section = await openCaptions(page, srt);
+    await page.evaluate(() => {
+      const read = File.prototype.text;
+      File.prototype.text = async function () {
+        await new Promise((resolve) =>
+          document.addEventListener('release', resolve, { once: true }),
+        );
+        document.body.dataset.released = 'yes';
+        return read.call(this);
+      };
+    });
+    await page
+      .getByLabel('Import captions file')
+      .setInputFiles({ name: 'late.srt', mimeType: 'text/plain', buffer: Buffer.from(srt) });
+    if (how === 'Clear') await section.getByRole('button', { name: 'Clear captions' }).click();
+    else {
+      await page.getByRole('button', { name: 'Reset all' }).first().click();
+      await page.getByRole('button', { name: 'Confirm reset' }).click();
+    }
+    await page.evaluate(() => document.dispatchEvent(new Event('release')));
+    await expect(page.locator('body')).toHaveAttribute('data-released', 'yes');
+    await page.waitForTimeout(200);
+    await expect(section.locator('summary .adjust-state')).toHaveText('Off');
   });
-  await page
-    .getByLabel('Import captions file')
-    .setInputFiles({ name: 'late.srt', mimeType: 'text/plain', buffer: Buffer.from(srt) });
-  await page.getByRole('button', { name: 'Reset all' }).first().click();
-  await page.getByRole('button', { name: 'Confirm reset' }).click();
-  await page.evaluate(() => document.dispatchEvent(new Event('release')));
-  await expect(page.locator('body')).toHaveAttribute('data-released', 'yes');
-  await page.waitForTimeout(200);
-  await expect(section.locator('summary .adjust-state')).toHaveText('Off');
-});
 
 test('editing captions keeps focus and the first click', async ({ page }) => {
   const section = await openCaptions(page, srt);
@@ -178,7 +184,8 @@ test('editing captions keeps focus and the first click', async ({ page }) => {
   await importCaptions(section, srt);
   await expect(section.locator('.caption-row')).toHaveCount(2);
   await text.fill('Edited');
-  await section.getByRole('button', { name: 'Remove caption 2' }).click();
+  // A real press lasts long enough for a rebuilt row to lose it.
+  await section.getByRole('button', { name: 'Remove caption 2' }).click({ delay: 120 });
   await expect(section.locator('.caption-row')).toHaveCount(1);
   expect(await texts(section)).toEqual(['Edited']);
   await section.getByRole('button', { name: 'Remove caption 1' }).focus();
@@ -204,6 +211,14 @@ test('a refused caption time says why and Escape restores it', async ({ page }) 
   await end.press('Escape');
   await expect(end).toHaveValue('0:01.5');
   await expect(section.locator('.trim-error').first()).toBeHidden();
+
+  await end.fill('99');
+  await end.press('Enter');
+  await saveButton(section).click();
+  await expect(section.getByRole('status')).toContainText('Correct');
+  await end.fill('1.2');
+  await end.press('Enter');
+  await expect(section.getByRole('status')).toBeHidden();
 });
 
 test('the captions file button matches the other file buttons', async ({ page }) => {
@@ -449,4 +464,102 @@ test('Go to start keeps its place until the preview copy reaches the caption', a
   await expect(page.locator('.preview-proxy-actions')).toBeHidden({ timeout: 30_000 });
   await go(3).click();
   await expect.poll(() => videoState(page)).toEqual({ paused: true, seeking: false, time: 20 });
+});
+
+test('importing keeps text after a blank line and says what it left out', async ({ page }) => {
+  const section = await openCaptions(page);
+  await importCaptions(
+    section,
+    '1\n00:00:00,000 --> 00:00:01,000\nTop\n \nBottom\n\n2\n00:00:01,000 --> oops\nBad time\n\n' +
+      `3\n00:00:02,000 --> 00:00:03,000\n${'x'.repeat(501)}\n`,
+  );
+  expect(await texts(section)).toEqual(['Top\n \nBottom', 'x'.repeat(500)]);
+  await expect(section.getByRole('status')).toHaveText(
+    'Imported 2 captions. Shortened to 500 characters: 1. Left out because the file does not give readable times: 1.',
+  );
+});
+
+test('Save works while an edit withdraws the last saved file', async ({ page }) => {
+  await page.setViewportSize({ width: 1600, height: 1000 });
+  const section = await openCaptions(page, srt);
+  await saveCaptions(page, section);
+  const link = section.getByRole('link', { name: 'Download captions' });
+  const text = section.getByLabel('Caption 1 text', { exact: true });
+  await text.fill('Edited');
+  const button = saveButton(section);
+  await button.scrollIntoViewIfNeeded();
+  const before = (await button.boundingBox())!;
+  const waiting = page.waitForEvent('download', { timeout: 5000 });
+  waiting.catch(() => {});
+  await page.mouse.move(before.x + before.width / 2, before.y + before.height - 4);
+  await page.mouse.down();
+  await page.waitForTimeout(120);
+  const during = (await button.boundingBox())!;
+  await page.mouse.up();
+  expect(during).toEqual(before);
+  expect(await readFile(await (await waiting).path(), 'utf8')).toContain('Edited');
+  await expect(link).toBeVisible();
+  await expect(section.getByRole('status')).toContainText('is ready');
+
+  // Rows sit below the link, so withdrawing it must also wait for a press on them.
+  await text.fill('Edited again');
+  await section.getByRole('button', { name: 'Remove caption 2' }).click({ delay: 120 });
+  await expect(section.locator('.caption-row')).toHaveCount(1);
+  await expect(link).toHaveCount(0);
+});
+
+test('leaving the video releases the saved captions file', async ({ page }) => {
+  const section = await openCaptions(page, srt);
+  await page.evaluate(() => {
+    const revoke = URL.revokeObjectURL;
+    URL.revokeObjectURL = (url) => {
+      document.body.dataset.revoked = `${document.body.dataset.revoked ?? ''} ${url}`;
+      revoke.call(URL, url);
+    };
+  });
+  await saveCaptions(page, section);
+  const href = await section.getByRole('link', { name: 'Download captions' }).getAttribute('href');
+  await page.setInputFiles(
+    '#file',
+    new URL('../tests/fixtures/noaudio.mp4', import.meta.url).pathname,
+  );
+  await expect(page.locator('body')).toHaveAttribute('data-revoked', new RegExp(href!));
+});
+
+test('Go to start turns off when the preview fails after loading', async ({ page }) => {
+  const section = await openCaptions(page, srt);
+  const go = section.getByRole('button', { name: 'Go to start of caption 1' });
+  await expect(go).toBeEnabled();
+  await page.locator('.preview-video').dispatchEvent('error');
+  await expect(page.locator('.preview-note')).toBeVisible();
+  await expect(go).toBeDisabled();
+});
+
+test('Go to start says when a cancelled preview copy cannot be used', async ({
+  page,
+  browserName,
+}) => {
+  test.skip(
+    browserName !== 'chromium',
+    'WebKit plays E-AC-3 natively, so this source needs no preview copy',
+  );
+  await page.goto('/');
+  await page.setInputFiles(
+    '#file',
+    new URL('../tests/fixtures/long-eac3.mp4', import.meta.url).pathname,
+  );
+  await page.locator('.preview-proxy-actions').getByRole('button', { name: 'Cancel' }).click();
+  const section = page.locator('.caption-adjust');
+  await section.locator('summary').click();
+  await importCaptions(section, srt);
+  await section.getByRole('button', { name: 'Go to start of caption 2' }).click();
+  await expect(page.locator('.toast')).toContainText('There is no preview');
+});
+
+test('a held click reaches a row that the edit moves', async ({ page }) => {
+  const section = await openCaptions(page, `${srt}\n3\n00:00:02,000 --> 00:00:03,000\nLast\n`);
+  await section.getByLabel('Caption 1 text', { exact: true }).fill('');
+  await section.getByRole('button', { name: 'Remove caption 2' }).click({ delay: 120 });
+  await expect(section.locator('.caption-row')).toHaveCount(1);
+  expect(await texts(section)).toEqual(['Last']);
 });

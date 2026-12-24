@@ -202,7 +202,8 @@ export function mountTrimBar(
     button.setAttribute('aria-label', button.title);
     button.prepend(icon(side === 'start' ? 'i-start' : 'i-end'));
     button.addEventListener('click', () => {
-      if (!change(side, video.currentTime)) field.refuse(NO_FOOTAGE);
+      if (change(side, video.currentTime)) field.set(value[side]);
+      else field.refuse(NO_FOOTAGE);
     });
     if (side === 'start') group.append(button, label, input, error);
     else group.append(label, input, button, error);

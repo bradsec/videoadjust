@@ -28,6 +28,8 @@ export function mountPreviewProxy(
   const notices = mountPreviewNotices(video, state.source, referenceAt, () => proxy.start());
   let attempted = false;
   let bypassed = false;
+  /** Set once a copy was cancelled or failed, so no more of the video will arrive. */
+  let ended = false;
   let destroyed = false;
   let job: ReturnType<typeof makePreviewProxy> | undefined;
   const status = el('p', 'note preview-proxy-status');
@@ -119,6 +121,7 @@ export function mountPreviewProxy(
 
   const stop = async (original: boolean) => {
     bypassed = true;
+    ended = !original;
     // Decoding next to a <video> holding the original crashes some Chrome builds
     // (docs/buglifecycle/09), so the original loads only after the conversion stops.
     const stopped = job
@@ -138,6 +141,7 @@ export function mountPreviewProxy(
   const failed = (error: unknown) => {
     if (destroyed || bypassed) return;
     console.error('Preview copy failed', error);
+    ended = true;
     endStream(true);
     actions.hidden = true;
     say(`Preview could not be prepared: ${error instanceof Error ? error.message : String(error)}`);
@@ -225,7 +229,11 @@ export function mountPreviewProxy(
         for (let i = 0; i < buffered.length; i++)
           ready ||= time >= buffered.start(i) && time < buffered.end(i);
       if (!ready) {
-        toast('The preview does not have that part of the video yet. Try again when it is ready.');
+        toast(
+          ended
+            ? 'There is no preview of this video, so it cannot go to that time.'
+            : 'The preview does not have that part of the video yet. Try again when it is ready.',
+        );
         return;
       }
       video.pause();

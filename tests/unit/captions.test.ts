@@ -41,6 +41,37 @@ describe('parseSubtitles', () => {
     expect(parseSubtitles(srt).map((cue) => cue.text)).toEqual(['One', 'Two']);
   });
 
+  it('keeps caption text after a blank line or a line of spaces', () => {
+    for (const gap of ['', ' ', '\u00a0', ' \n\n\t']) {
+      const srt = `1\n00:00:01,000 --> 00:00:02,000\nTop\n${gap}\nBottom\n\n2\n00:00:03,000 --> 00:00:04,000\nX\n`;
+      expect(parseSubtitles(srt).map((cue) => cue.text)).toEqual([`Top\n${gap}\nBottom`, 'X']);
+    }
+    const vtt =
+      'WEBVTT\n\n00:01.000 --> 00:02.000\nTop\n \nBottom\n\nNOTE no\n\n00:03.000 --> 00:04.000\nX';
+    expect(parseSubtitles(vtt).map((cue) => cue.text)).toEqual(['Top\n \nBottom', 'X']);
+  });
+
+  it('reports text it leaves out', () => {
+    const skipped = (text: string) => {
+      let count = 0;
+      parseSubtitles(text, () => count++);
+      return count;
+    };
+    const cue = '1\n00:00:01,000 --> 00:00:02,000\nOne\n\n';
+    expect(skipped(cue)).toBe(0);
+    expect(skipped(`${cue}2\n00:00:06,000 --> x\nBad`)).toBe(1);
+    expect(skipped(`${cue}00:00:05,000 --> 00:00:04,000\nBackwards`)).toBe(1);
+    expect(skipped(`${cue}Not a number\n00:00:03,000 --> 00:00:04,000\nTwo`)).toBe(1);
+    expect(skipped('WEBVTT\n\n00:01.000 --> 00:02.000\n\nLost text\n')).toBe(1);
+    expect(skipped(`WEBVTT\n\nSTYLE\n::cue {}\n\n${cue}NOTE hidden\n\nLost text\n`)).toBe(1);
+  });
+
+  it('reads a file of blank lines quickly', () => {
+    const start = performance.now();
+    expect(parseSubtitles('\n \n'.repeat(500_000))).toEqual([]);
+    expect(performance.now() - start).toBeLessThan(2000);
+  });
+
   it('removes SRT position codes but keeps other braces', () => {
     const srt = '1\n00:00:01,000 --> 00:00:02,000\n{\\an8}{\\pos(10,20)}Top {line}\n';
     expect(parseSubtitles(srt)[0]!.text).toBe('Top {line}');
@@ -71,6 +102,13 @@ describe('normalizeCaptions', () => {
     expect(value.cues.map((cue) => cue.text.slice(0, 1))).toEqual(['A', 'B', 'x']);
     expect(value.cues[2]!.text).toHaveLength(500);
     expect(value).toMatchObject({ size: 'medium', position: 'top', background: 'box' });
+  });
+
+  it('does not cut a character in half at the length limit', () => {
+    const text = 'x'.repeat(499) + '\u{1f600}';
+    expect(normalizeCaptions({ cues: [{ start: 0, end: 1, text }] }).cues[0]!.text).toBe(
+      'x'.repeat(499),
+    );
   });
 
   it('returns defaults for missing input and limits the cue count', () => {
@@ -142,14 +180,14 @@ describe('serializeSrt', () => {
     const cues = [
       { start: 0, end: 4, text: 'Caf\u00e9 \u5b57\u5e55 \u{1f600}' },
       { start: 1, end: 3, text: 'if a < b && c > d --> <i>x</i>' },
-      { start: 1, end: 2, text: '&amp; {\\an8} {x}\n2\nend' },
+      { start: 1, end: 2, text: '&amp; {\\an8} {x}\n \n2\nend' },
     ];
     expect(parseSubtitles(decode(serializeSrt(cues)))).toEqual(cues);
   });
 
   it('refuses text and times that SRT cannot hold', () => {
     const cue = { start: 1, end: 2, text: 'ok' };
-    for (const text of ['a\n\nb', 'a\n \nb', 'end\n', ' start'])
+    for (const text of ['a\n\nb', 'end\n', ' start', 'half \ud83d'])
       expect(() => serializeSrt([cue, { ...cue, text }])).toThrow(/^Caption 2 .*blank lines/);
     expect(() => serializeSrt([{ start: 1, end: 1.0002, text: 'short' }])).toThrow(
       /^Caption 1 .*millisecond/,

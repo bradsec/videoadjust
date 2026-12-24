@@ -85,9 +85,10 @@ const RELEASE = ['pointerup', 'pointercancel', 'mouseup'] as const;
 /**
  * Edit rows with time fields. Leaving a field commits it before focus reaches the next control
  * and before a click is delivered, so row changes wait until both have happened. Otherwise the
- * rebuilt rows would swallow the click or drop the focus.
+ * rebuilt rows would swallow the click or drop the focus. `pressArea` covers controls that a row
+ * change would move.
  */
-export function mountTimeRows(list: HTMLElement, fallbackFocus: HTMLElement) {
+export function mountTimeRows(list: HTMLElement, fallbackFocus: HTMLElement, pressArea = list) {
   const waiting = new Set<() => void>();
   let timer: ReturnType<typeof setTimeout> | undefined;
   let pressed = false;
@@ -107,7 +108,7 @@ export function mountTimeRows(list: HTMLElement, fallbackFocus: HTMLElement) {
   }
   // Touch sends its mouse events after pointerup, so both kinds of press count.
   for (const type of PRESS)
-    list.addEventListener(type, () => {
+    pressArea.addEventListener(type, () => {
       pressed = true;
       clearTimeout(timer);
       for (const end of RELEASE) window.addEventListener(end, release, true);

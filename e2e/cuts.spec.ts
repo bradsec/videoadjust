@@ -345,7 +345,7 @@ test('editing cuts keeps focus and the first click', async ({ page }) => {
   await expect(section.getByLabel('Cut 2 start', { exact: true })).toHaveValue('0:02.2');
 
   await section.getByLabel('Cut 2 end', { exact: true }).fill('2.6');
-  await section.getByRole('button', { name: 'Remove cut 1' }).click();
+  await section.getByRole('button', { name: 'Remove cut 1' }).click({ delay: 120 });
   await expect(section.locator('.cut-row')).toHaveCount(1);
   await expect(section.getByLabel('Cut 1 end', { exact: true })).toHaveValue('0:02.6');
 
@@ -383,6 +383,25 @@ test('the cut limit counts visible cuts and is stated', async ({ page }) => {
   }
   await expect(add).toBeDisabled();
   await expect(limit).toBeVisible();
+  // Cuts hidden by the trim still count, because they return when it widens.
+  const trimEnd = page.getByLabel('Trim end', { exact: true });
+  await trimEnd.fill('10');
+  await trimEnd.press('Enter');
+  await expect(section.locator('.cut-row')).toHaveCount(7);
+  await expect(add).toBeDisabled();
+  await expect(limit).toBeVisible();
+});
+
+test('cuts that merge count and are removed as one', async ({ page }) => {
+  const section = await openCuts(page, longFixture);
+  const add = section.getByRole('button', { name: 'Add cut' });
+  for (let i = 0; i < 21; i++) await add.click();
+  await expect(section.locator('.cut-row')).toHaveCount(1);
+  await expect(section.getByLabel('Cut 1 end', { exact: true })).toHaveValue('0:21.0');
+  await expect(add).toBeEnabled();
+  await section.getByRole('button', { name: 'Remove cut 1' }).click();
+  await expect(section.locator('.cut-row')).toHaveCount(0);
+  await expect(page.locator('.trim-kept')).toHaveText('0:31.0 of 0:31.0 kept');
 });
 
 test('Before cut pauses one second ahead of the join and Play skips the cut', async ({

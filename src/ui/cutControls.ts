@@ -227,6 +227,7 @@ export function mountCutControls(
         cuts.filter((item) => overlaps(item, visible[index]!)),
       ),
     );
+    limit.hidden = !full();
     timeRows.place(rows.map((row) => row.node));
   }
 
@@ -241,7 +242,6 @@ export function mountCutControls(
       }),
     );
     add.disabled = !onChange || full() || trim.end - trim.start < 0.2;
-    limit.hidden = !full();
     transitionRow.hidden = !visible.length;
     transition.value = fade > 0 ? 'fade' : 'none';
     fadeLength.value = String(fade > 0 ? fade : 0.5);

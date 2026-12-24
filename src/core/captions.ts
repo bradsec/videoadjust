@@ -16,12 +16,18 @@ export const DEFAULT_CAPTIONS: CaptionSettings = {
 export const MAX_CAPTIONS = 2000;
 /** Largest captions file that can be imported or saved. */
 export const MAX_CAPTION_BYTES = 2_000_000;
-const MAX_TEXT = 500;
+export const MAX_CAPTION_TEXT = 500;
 // Font size as a fraction of the output's short edge, so portrait captions are not oversized.
 const SIZES = { small: 0.045, medium: 0.06, large: 0.08 };
 
 function oneOf<T extends string>(value: unknown, values: readonly T[], fallback: T): T {
   return values.includes(value as T) ? (value as T) : fallback;
+}
+
+function limitText(text: string): string {
+  if (text.length <= MAX_CAPTION_TEXT) return text;
+  // Some characters, such as emoji, take two units; do not keep half of one.
+  return text.slice(0, MAX_CAPTION_TEXT).replace(/[\uD800-\uDBFF]$/, '');
 }
 
 export function normalizeCaptions(value?: {
@@ -37,7 +43,7 @@ export function normalizeCaptions(value?: {
         typeof cue.text === 'string' &&
         cue.text.trim().length > 0,
     )
-    .map((cue) => ({ start: cue.start, end: cue.end, text: cue.text.slice(0, MAX_TEXT) }))
+    .map((cue) => ({ start: cue.start, end: cue.end, text: limitText(cue.text) }))
     .sort((a, b) => a.start - b.start)
     .slice(0, MAX_CAPTIONS);
   return {
@@ -91,27 +97,50 @@ function decodeEntities(text: string): string {
   });
 }
 
-/** Reads SRT or WebVTT text. Styling tags and position codes are removed; cue settings and notes are ignored. */
-export function parseSubtitles(text: string): Caption[] {
-  const cues: Caption[] = [];
-  for (const block of text
+/**
+ * Reads SRT or WebVTT text. Styling tags and position codes are removed; cue settings and notes are
+ * ignored. In SRT, text after a blank line belongs to the cue before it until the next cue starts.
+ * `onSkipped` runs for each other piece of text left out, such as a cue with unreadable times.
+ */
+export function parseSubtitles(text: string, onSkipped?: () => void): Caption[] {
+  const lines = text
     .replace(/^\uFEFF/, '')
     .replace(/\r\n?/g, '\n')
-    .split(/\n(?:\s*\n)+/)) {
-    const lines = block.split('\n');
-    const at = lines.findIndex((line) => line.includes('-->'));
-    if (at < 0) continue;
-    const [from, to] = lines[at]!.split('-->');
+    .split('\n');
+  const vtt = lines[0]!.startsWith('WEBVTT');
+  const starts: { name: number; times: number }[] = [];
+  let blockStart = 0;
+  let timed = false;
+  lines.forEach((line, at) => {
+    if (!line.trim()) {
+      blockStart = at + 1;
+      timed = false;
+    } else if (!timed && line.includes('-->')) {
+      timed = true;
+      // The line above the times is the cue's number or name, not text of the cue before it.
+      starts.push({ name: Math.max(blockStart, at - 1), times: at });
+    }
+  });
+  const cues: Caption[] = [];
+  starts.forEach(({ name, times }, index) => {
+    if (!vtt && index && name < times && !/^\s*\d+\s*$/.test(lines[name]!)) onSkipped?.();
+    let body = lines.slice(times + 1, starts[index + 1]?.name).join('\n');
+    if (vtt) {
+      // An empty line ends a WebVTT cue. Comment and style blocks may follow it.
+      const parts = body.split(/\n{2,}/);
+      const others = body.startsWith('\n') ? parts : parts.slice(1);
+      body = body.startsWith('\n') ? '' : parts[0]!;
+      for (const other of others)
+        if (other.trim() && !/^\s*(NOTE|STYLE|REGION)\b/.test(other)) onSkipped?.();
+    }
+    const [from, to] = lines[times]!.split('-->');
     const start = seconds(from ?? '');
     const end = seconds((to ?? '').trim().split(/\s+/)[0] ?? '');
-    const body = lines
-      .slice(at + 1)
-      .join('\n')
-      .replace(/<[^>]*>|\{\\[^}]*\}/g, '');
-    const cueText = decodeEntities(body).trim();
-    if (start !== null && end !== null && end > start && cueText)
-      cues.push({ start, end, text: cueText });
-  }
+    const cueText = decodeEntities(body.replace(/<[^>]*>|\{\\[^}]*\}/g, '')).trim();
+    if (!cueText) return;
+    if (start !== null && end !== null && end > start) cues.push({ start, end, text: cueText });
+    else onSkipped?.();
+  });
   return cues;
 }
 
@@ -138,14 +167,16 @@ export function serializeSrt(cues: readonly Caption[]): Uint8Array<ArrayBuffer> 
       .replaceAll('{\\', '&#123;\\');
     const block = `${at + 1}\n${srtTime(ms(cue.start))} --> ${srtTime(ms(cue.end))}\n${text}\n`;
     const [read, ...rest] = parseSubtitles(block);
+    // Other players end a cue at a blank line, and UTF-8 cannot hold half a character.
     if (
+      /\n\n|\p{Surrogate}/u.test(cue.text) ||
       rest.length ||
       read?.text !== cue.text ||
       ms(read.start) !== ms(cue.start) ||
       ms(read.end) !== ms(cue.end)
     )
       throw new Error(
-        `${name} cannot be saved exactly. Remove blank lines, and spaces at the start or end of its text, then save again.`,
+        `${name} cannot be saved exactly. Remove blank lines, damaged characters, and spaces at the start or end of its text, then save again.`,
       );
     return block;
   });
