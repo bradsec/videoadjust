@@ -2,6 +2,12 @@
 
 Newest releases appear first. Version numbers match `package.json`.
 
+## [0.31.1] - 2026-12-24
+
+### Fixed
+
+- The Save frame as PNG and Save frame as JPEG buttons show their icons again. They were blank since 0.30.0.
+
 ## [0.31.0] - 2026-12-24
 
 ### Changed

@@ -14,7 +14,7 @@ export function mountEditControls(saveCurrentFrame: (jpeg: boolean) => Promise<v
     button.type = 'button';
     button.setAttribute('aria-label', `Save frame as ${name}`);
     button.title = `Save the current frame as ${name} at output resolution, including all edits`;
-    button.append(icon(`i-${format === 'png' ? 'png' : 'jpg'}`));
+    button.append(icon(format === 'png' ? 'i-png' : 'i-jpg'));
     button.addEventListener('click', () => {
       void saveCurrentFrame(format === 'jpeg');
     });
