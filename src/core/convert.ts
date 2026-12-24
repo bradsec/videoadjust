@@ -207,6 +207,10 @@ export function shrinkJob(
       ? createCaptionRenderer(v.width, v.height, normalizeCaptions(s.captions))
       : undefined;
   const decorated = !!overlay || styled || fitted || !!captionLayerAt;
+  // When the chosen rotation cancels the source's own, Mediabunny skips its redraw and hands
+  // `process` a frame that still carries the source rotation. A full-frame crop forces the redraw.
+  const redraw = (decorated || cuts.length > 0) && !!transform?.rotate && !!source?.video?.rotation;
+  const frameCrop = crop ?? (redraw && rotated ? { left: 0, top: 0, ...rotated } : null);
   const reencode =
     transformed ||
     fitted ||
@@ -333,7 +337,7 @@ export function shrinkJob(
             ...(s.keyFrameInterval ? { keyFrameInterval: s.keyFrameInterval } : {}),
             ...(transform?.rotate ? { rotate: transform.rotate } : {}),
             ...(transform?.flip ? { flip: true } : {}),
-            ...(crop ? { crop } : {}),
+            ...(frameCrop ? { crop: frameCrop } : {}),
           }
       : { discard: true },
     audio:

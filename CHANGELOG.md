@@ -7,6 +7,7 @@ Newest releases appear first. Version numbers match `package.json`.
 ### Fixed
 
 - The result comparison lines up cropped, rotated, mirrored and fitted videos with the original and dims the areas removed by cropping.
+- Exports with Fit, an overlay, captions, a style or cuts keep the picture upright when the chosen rotation cancels the rotation stored in the file, as in some phone videos.
 
 ## [0.31.2] - 2026-12-24
 

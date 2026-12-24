@@ -722,10 +722,10 @@ test('the video result fits a 320 px wide screen in both compare modes', async (
   expect(await overflow()).toBeLessThanOrEqual(0);
 });
 
-async function exportComparison(page: Page, rotate = false) {
+async function exportComparison(page: Page, file: string, rotate = false) {
   await forceMemorySink(page);
   await page.goto('/');
-  await page.setInputFiles('#file', fixture('crop-bands.mp4'));
+  await page.setInputFiles('#file', fixture(file));
   await page.getByRole('button', { name: 'Crop and rotate' }).click();
   if (rotate) await page.getByLabel('Editor rotation').selectOption('90');
   else await page.getByLabel('Crop aspect ratio').selectOption('square');
@@ -739,7 +739,7 @@ async function exportComparison(page: Page, rotate = false) {
 }
 
 test('square export covers the centre of the full original @mobile', async ({ page }) => {
-  const stage = await exportComparison(page);
+  const stage = await exportComparison(page, 'crop-bands.mp4');
   const box = (await stage.boundingBox())!;
   const original = (await stage.locator('video').first().boundingBox())!;
   const output = (await stage.locator('.compare-new').boundingBox())!;
@@ -752,29 +752,33 @@ test('square export covers the centre of the full original @mobile', async ({ pa
 });
 
 test('the same red picture point stays red across the wipe', async ({ page }) => {
-  const stage = await exportComparison(page, true);
+  // WebKit encodes crop-bands.mp4 at its own tiny bitrate as plain grey, so this uses a richer clip.
+  const stage = await exportComparison(page, 'land-1080p30-aac.mp4', true);
   const knob = stage.getByRole('slider');
   for (const key of ['End', 'Home']) {
     await knob.press(key);
-    const png = await stage.screenshot();
-    const [red, green, blue] = await page.evaluate(async (data) => {
-      const image = new Image();
-      image.src = 'data:image/png;base64,' + data;
-      await image.decode();
-      const ctx = document.createElement('canvas').getContext('2d')!;
-      ctx.drawImage(
-        image,
-        Math.floor(image.width * 0.65),
-        Math.floor(image.height * 0.16),
-        1,
-        1,
-        0,
-        0,
-        1,
-        1,
-      );
-      return Array.from(ctx.getImageData(0, 0, 1, 1).data);
-    }, png.toString('base64'));
-    expect(red!).toBeGreaterThan(Math.max(green!, blue!) + 80);
+    // The first frame can paint after the video reports that it is ready.
+    await expect(async () => {
+      const png = await stage.screenshot();
+      const [red, green, blue] = await page.evaluate(async (data) => {
+        const image = new Image();
+        image.src = 'data:image/png;base64,' + data;
+        await image.decode();
+        const ctx = document.createElement('canvas').getContext('2d')!;
+        ctx.drawImage(
+          image,
+          Math.floor(image.width * 0.65),
+          Math.floor(image.height * 0.12),
+          1,
+          1,
+          0,
+          0,
+          1,
+          1,
+        );
+        return Array.from(ctx.getImageData(0, 0, 1, 1).data);
+      }, png.toString('base64'));
+      expect(red!).toBeGreaterThan(Math.max(green!, blue!) + 80);
+    }).toPass({ timeout: 5000 });
   }
 });

@@ -153,6 +153,27 @@ test.describe('video conversion', () => {
     }
   });
 
+  test('a rotation that cancels the source rotation keeps the picture upright with Fit', async ({
+    page,
+  }) => {
+    await page.setInputFiles('#file', fixture('portrait-rot90.mp4'));
+    // Full size matters: any scaling makes Mediabunny redraw the frame, which hides the bug.
+    // The stored frames are landscape with a red left band and a cyan right band.
+    const result = ok(
+      await convertWithSamples(page, {
+        ...hd,
+        trim: { start: 0, end: 1 },
+        video: { codec: 'avc', width: 1920, height: 1920, fps: 30, bitrate: 3_000_000 },
+        audio: null,
+        transform: { rotate: 90, flip: false, crop: 'original' },
+        fit: { aspect: '1:1', background: 'black', color: '#000000' },
+      }),
+    );
+    const [left, , right] = result.pixelSamples!;
+    expect(left![0]).toBeGreaterThan(Math.max(left![1], left![2]) + 80);
+    expect(Math.min(right![1], right![2])).toBeGreaterThan(right![0] + 80);
+  });
+
   test('square crop keeps centre pixels without stretching the full frame', async ({ page }) => {
     await page.setInputFiles('#file', fixture('crop-bands.mp4'));
     const result = ok(
