@@ -12,7 +12,13 @@ export function allSettingsChangeCount(state: Loaded & { addingAudio?: boolean }
   const audioChanges =
     audioSettings && audioAuto
       ? audioExtractChangeCount(
-          { ...audioSettings, trim: audioAuto.trim, audioProcessing: undefined, mix: undefined },
+          {
+            ...audioSettings,
+            trim: audioAuto.trim,
+            cuts: undefined,
+            audioProcessing: undefined,
+            mix: undefined,
+          },
           audioAuto,
           source,
           caps,

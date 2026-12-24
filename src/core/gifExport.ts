@@ -223,6 +223,13 @@ export function gifOutputName(name: string): string {
   return `${dot > 0 ? name.slice(0, dot) : name}-animated.gif`;
 }
 
+// A millisecond clock can round the first kept frame past the requested join.
+export function gifSampleTime(time: number, cuts: readonly Cut[] | undefined, resolution: number) {
+  return resolution === 1000 && cuts?.some((cut) => Math.abs(cut.end - time) < 1e-9)
+    ? Math.max(time, Math.round(time * 1000) / 1000)
+    : time;
+}
+
 export async function exportGif(
   input: Input,
   source: SourceInfo,
@@ -339,7 +346,10 @@ export async function exportGif(
       signal.addEventListener('abort', onAbort, { once: true });
       worker.postMessage(message, transfer);
     });
-  const frames = sink.canvasesAtTimestamps(timestamps.map((time) => Math.max(time, firstFrame)));
+  const resolution = settings.cuts?.length ? await track.getTimeResolution() : 0;
+  const frames = sink.canvasesAtTimestamps(
+    timestamps.map((time) => Math.max(gifSampleTime(time, settings.cuts, resolution), firstFrame)),
+  );
   try {
     let i = 0;
     for await (const frame of frames) {

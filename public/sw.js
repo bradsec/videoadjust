@@ -1,5 +1,5 @@
 // videoadjust service worker. The app is static and client-side, so offline is caching.
-// The two tokens below are replaced at build time by the precache plugin in vite.config.ts.
+// The tokens below are replaced at build time by the precache plugin in vite.config.ts.
 // Navigations are network-first and revalidate with the server (cache: 'no-cache'), so the
 // host's max-age cannot hand back an old index.html after a deploy; if the network is down or
 // slower than NAV_TIMEOUT_MS the precached page is used. Network HTML never replaces it,
@@ -8,6 +8,7 @@
 // search every cache, so a tab opened before a deploy can still import its lazy AAC chunk.
 const VERSION = '__VA_VERSION__';
 const PRECACHE = '__VA_PRECACHE__'.split('\n');
+const HASHED = new Set('__VA_HASHED__'.split('\n'));
 const PREFIX = 'videoadjust-';
 // The app was called videoresize, then videomate; their caches share this origin and are never used again.
 const LEGACY_PREFIXES = ['videoresize-', 'videomate-'];
@@ -16,15 +17,29 @@ const NAV_TIMEOUT_MS = 4000;
 
 const scoped = (path) => new URL(path, self.registration.scope).href;
 
+async function precache() {
+  const keys = await caches.keys();
+  const last = keys.filter((key) => key.startsWith(PREFIX) && key !== CACHE).at(-1);
+  const previous = last && (await caches.open(last));
+  const cache = await caches.open(CACHE);
+  const fresh = [];
+  for (const path of PRECACHE) {
+    const request = new Request(scoped(path), { cache: 'reload' });
+    // Only Vite's fingerprinted output is immutable across releases.
+    if (previous && HASHED.has(path)) {
+      const hit = await previous.match(request, { ignoreVary: true });
+      if (hit) {
+        await cache.put(request, hit);
+        continue;
+      }
+    }
+    fresh.push(request);
+  }
+  await cache.addAll(fresh);
+}
+
 self.addEventListener('install', (event) => {
-  event.waitUntil(
-    caches
-      .open(CACHE)
-      .then((cache) =>
-        cache.addAll(PRECACHE.map((path) => new Request(scoped(path), { cache: 'reload' }))),
-      )
-      .then(() => self.skipWaiting()),
-  );
+  event.waitUntil(precache().then(() => self.skipWaiting()));
 });
 
 self.addEventListener('activate', (event) => {

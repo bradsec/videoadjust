@@ -1869,6 +1869,15 @@ describe('settings requests', () => {
     return { ctl, settings, set };
   }
 
+  it('counts a target and a cut without counting automatic reductions', () => {
+    const t = open();
+    t.set({ targetSizeMB: 4 });
+    t.ctl.dispatch({ type: 'setCuts', value: { cuts: [{ start: 5, end: 55 }], fade: 0 } });
+    const state = t.ctl.getState();
+    if (state.kind !== 'prepare') throw new Error('Expected prepare');
+    expect(allSettingsChangeCount(state)).toBe(2);
+  });
+
   it('gives a raised target the same settings as choosing it directly', () => {
     const direct = open();
     direct.set({ targetSizeMB: 100 });

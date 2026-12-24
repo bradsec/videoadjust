@@ -27,3 +27,51 @@ test('network navigation keeps precached HTML for offline use', async () => {
   fetch.mockRejectedValue(new Error('offline'));
   expect(await (await navigate(request)).text()).toBe('precached version');
 });
+
+test('install copies only hashed assets and waits for all fresh files', async () => {
+  const scope = 'https://videoadjust.test/';
+  const asset = './assets/main-Abcd1234.js';
+  const previous = { match: vi.fn(async () => new Response('old')) };
+  const cache = {
+    put: vi.fn(),
+    addAll: vi.fn<(requests: Request[]) => Promise<void>>().mockRejectedValue(new Error('offline')),
+  };
+  const caches = {
+    keys: async () => ['videoadjust-old'],
+    open: async (name: string) => (name === 'videoadjust-old' ? previous : cache),
+    delete: vi.fn(),
+  };
+  const skipWaiting = vi.fn();
+  let install!: (event: { waitUntil: (pending: Promise<void>) => void }) => void;
+  runInNewContext(
+    readFileSync(new URL('../../public/sw.js', import.meta.url), 'utf8')
+      .replace('__VA_PRECACHE__', [asset, './index.html', './assets/main-original.js'].join('\\n'))
+      .replace('__VA_HASHED__', asset),
+    {
+      self: {
+        registration: { scope },
+        skipWaiting,
+        addEventListener: (name: string, listener: typeof install) => {
+          if (name === 'install') install = listener;
+        },
+      },
+      caches,
+      URL,
+      Request,
+    },
+  );
+  let pending!: Promise<void>;
+  install({
+    waitUntil: (p) => {
+      pending = p;
+    },
+  });
+  await expect(pending).rejects.toThrow('offline');
+  expect(cache.addAll.mock.calls[0]![0].map((r) => r.url)).toEqual([
+    scope + 'index.html',
+    scope + 'assets/main-original.js',
+  ]);
+  expect(cache.put).toHaveBeenCalledTimes(1);
+  expect(skipWaiting).not.toHaveBeenCalled();
+  expect(caches.delete).not.toHaveBeenCalled();
+});

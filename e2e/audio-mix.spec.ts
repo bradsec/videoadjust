@@ -67,9 +67,13 @@ async function resultInfo(page: Page, extension: string): Promise<ResultInfo> {
     return {
       durationSec: await input.computeDuration(),
       audio: audio
-        ? { codec: audio.codec, channels: audio.numberOfChannels, sampleRate: audio.sampleRate }
+        ? {
+            codec: await audio.getCodec(),
+            channels: await audio.getNumberOfChannels(),
+            sampleRate: await audio.getSampleRate(),
+          }
         : null,
-      video: video ? { codec: video.codec } : null,
+      video: video ? { codec: await video.getCodec() } : null,
     };
   } finally {
     input.dispose();
@@ -215,28 +219,35 @@ test('preview graph sets separate original, added and master gains', async ({ pa
   // CI WebKit can start the player muted, and the added track follows player mute and volume.
   await page.locator('.preview-video').evaluate(async (video: HTMLVideoElement) => {
     video.muted = false;
-    video.volume = 1;
+    video.volume = 0.63;
     await video.play();
   });
   // CI containers without an audio device keep WebKit's player muted, which correctly mutes
   // the added track too; the per-track gains are only observable with audible playback.
-  const muted = await page
+  const volume = await page
     .locator('.preview-video')
-    .evaluate((video: HTMLVideoElement) => video.muted || video.volume === 0);
-  test.skip(muted, 'This browser keeps the preview player muted (no audio output device)');
-  const recent = () =>
-    page.evaluate(() =>
-      ((window as Window & { mixGains?: number[] }).mixGains ?? []).map((v) => v.toFixed(4)),
-    );
+    .evaluate((video: HTMLVideoElement) => (video.muted ? 0 : video.volume));
+  test.skip(volume === 0, 'This browser keeps the preview player muted (no audio output device)');
   const original = (10 ** (-6 / 20)).toFixed(4);
-  const added = (10 ** (-3 / 20)).toFixed(4);
   const master = (10 ** (-2 / 20)).toFixed(4);
-  await expect.poll(recent).toEqual(expect.arrayContaining([original, added, master]));
+  // Player volume can change during playback. Read it alongside the graph targets.
+  const recent = () =>
+    page.locator('.preview-video').evaluate((video: HTMLVideoElement) => {
+      const values = ((window as Window & { mixGains?: number[] }).mixGains ?? []).map((v) =>
+        v.toFixed(4),
+      );
+      const added = (video.volume * 10 ** (-3 / 20)).toFixed(4);
+      return { values, hasAdded: !video.muted && video.volume > 0 && values.includes(added) };
+    });
+  await expect.poll(recent).toEqual({
+    values: expect.arrayContaining([original, master]),
+    hasAdded: true,
+  });
   await page.getByRole('checkbox', { name: 'Original audio', exact: true }).uncheck();
   await expect
     .poll(async () => {
-      const values = await recent();
-      return values.includes('0.0000') && !values.includes(original) && values.includes(added);
+      const { values, hasAdded } = await recent();
+      return values.includes('0.0000') && !values.includes(original) && hasAdded;
     })
     .toBe(true);
 });
@@ -292,7 +303,18 @@ test('added track plays from one scheduled buffer without restarts', async ({ pa
       timeout: 15_000,
     })
     .toBeGreaterThanOrEqual(1);
-  await page.waitForTimeout(1500);
+  const first = (await log()).find((entry) => entry.kind === 'start')!;
+  await expect
+    .poll(() =>
+      page
+        .locator('.preview-video')
+        .evaluate(
+          (video: HTMLVideoElement, start) =>
+            (video.currentTime - start + video.duration) % video.duration,
+          first.time,
+        ),
+    )
+    .toBeGreaterThanOrEqual(1.5);
   // A restart is a deliberate re-sync after a media event (stall, resume, seek or the 3 s
   // loop) or when the video clock drifted from real time, as on a starved machine.
   const starts = (await log()).filter((entry) => entry.kind === 'start');

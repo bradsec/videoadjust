@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { Input, ALL_FORMATS, BufferSource, EncodedPacketSink } from 'mediabunny';
 import { describe, expect, it } from 'vitest';
 import {
   autoGifSettings,
@@ -5,6 +7,7 @@ import {
   gifCropGeometry,
   gifDimensions,
   gifFramePlan,
+  gifSampleTime,
   gifFrameRates,
   gifPlaybackSeconds,
   gifOutputName,
@@ -151,6 +154,24 @@ describe('GIF frames', () => {
     expect(plan.delaysMs).toEqual([500, 500, 500, 500]);
     expect(gifPlaybackSeconds(trim, 2, 'forever', cuts)).toBe(2);
     expect(gifFramePlan(trim, 2, 'boomerang', cuts).timestamps).toEqual([0, 0.5, 2, 2.5, 2, 0.5]);
+  });
+
+  it('selects the kept Matroska packet when a join rounds up', async () => {
+    const input = new Input({
+      formats: ALL_FORMATS,
+      source: new BufferSource(readFileSync('tests/fixtures/counter-30fps-ms.mkv')),
+    });
+    try {
+      const track = (await input.getPrimaryVideoTrack())!;
+      const cuts = [{ start: 1, end: 62 / 30 }];
+      const plan = gifFramePlan({ start: 0, end: 3 }, 10, 'forever', cuts);
+      const packet = await new EncodedPacketSink(track).getPacket(
+        gifSampleTime(plan.timestamps[10]!, cuts, await track.getTimeResolution()),
+      );
+      expect(packet?.timestamp).toBe(2.067);
+    } finally {
+      input.dispose();
+    }
   });
 
   it('samples the first kept frame at a join despite rounding', () => {

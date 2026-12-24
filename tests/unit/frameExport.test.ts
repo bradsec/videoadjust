@@ -17,6 +17,7 @@ it('captures output pixels in geometry, colour/style, overlay order and releases
   const source = {} as HTMLVideoElement;
   const layer = {} as OffscreenCanvas;
   const context = {
+    fillRect: vi.fn(() => order.push('fade')),
     setTransform: vi.fn(),
     clearRect: vi.fn(),
     translate: vi.fn(),
@@ -53,6 +54,9 @@ it('captures output pixels in geometry, colour/style, overlay order and releases
       {
         output: { width: 200, height: 100 },
         timestamp: 2.3,
+        trim: { start: 0, end: 4 },
+        cuts: [{ start: 1, end: 2.3 }],
+        cutFade: 0.4,
         transform: {
           rotate: 90,
           flip: true,
@@ -77,7 +81,8 @@ it('captures output pixels in geometry, colour/style, overlay order and releases
     ),
   );
   expect(draw).toHaveBeenCalledWith(expect.anything(), 200, 100, 2.3, style);
-  expect(order).toEqual(['source', 'correct and style', 'style', 'overlay']);
+  expect(order).toEqual(['source', 'correct and style', 'style', 'fade', 'overlay']);
+  expect(context.fillRect).toHaveBeenCalledWith(0, 0, 200, 100);
   expect(encode).toHaveBeenCalledWith({ type: 'image/png', quality: 0.92 });
   expect(destroy).toHaveBeenCalledTimes(1);
 });

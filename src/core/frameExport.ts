@@ -1,3 +1,4 @@
+import { createJoinFade, normalizeCutFade, normalizeCuts, sourceToOutput } from './cuts';
 import { createCaptionRenderer, hasCaptions, normalizeCaptions } from './captions';
 import { renderOverlayLayer, type OverlayAssets } from './overlays';
 import { fitGeometry, paintFit } from './fit';
@@ -61,6 +62,9 @@ export async function exportCurrentFrame(
   settings: {
     output: Size;
     timestamp: number;
+    trim?: Settings['trim'];
+    cuts?: Settings['cuts'];
+    cutFade?: number;
     transform?: Settings['transform'];
     style?: Settings['style'];
     fit?: Settings['fit'];
@@ -106,6 +110,16 @@ export async function exportCurrentFrame(
       contentContext.drawImage(styled, 0, 0);
     }
     if (fit) paintFit(context, content, fit, settings.fit!);
+    const { trim, cuts, timestamp } = settings;
+    const fade = normalizeCutFade(settings.cutFade);
+    if (trim && fade && normalizeCuts(cuts, trim).length) {
+      const time = sourceToOutput(timestamp, trim, cuts);
+      const level = time === null ? 0 : createJoinFade(trim, cuts, fade)(time);
+      if (level < 1) {
+        context.fillStyle = `rgba(0, 0, 0, ${1 - level})`;
+        context.fillRect(0, 0, width, height);
+      }
+    }
     const layer = await renderOverlayLayer(width, height, settings.overlays, assets);
     if (layer) context.drawImage(layer, 0, 0);
     const captionLayer = hasCaptions(settings.captions)
