@@ -243,7 +243,8 @@ describe('SRT cue numbers', () => {
   const two = '2\n00:00:01,000 --> 00:00:02,000\nWorld\n';
   it('keeps numbers out of the text when blank lines are missing or extra', () => {
     expect(texts(`${one}\n2\n\n00:00:01,000 --> 00:00:02,000\nWorld`)).toEqual(['Hello', 'World']);
-    expect(texts(`${one}2\n\n00:00:01,000 --> 00:00:02,000\nWorld`)).toEqual(['Hello', 'World']);
+    // Attached to the text above it, the number may be dialogue, so it is kept.
+    expect(texts(`${one}2\n\n00:00:01,000 --> 00:00:02,000\nWorld`)).toEqual(['Hello\n2', 'World']);
     expect(texts(`${one}\n2\n`)).toEqual(['Hello']);
     expect(texts(`${one}${two}`)).toEqual(['Hello', 'World']);
     expect(texts(`${one}\n${two}`.replaceAll('\n', '\r\r\n'))).toEqual(['Hello', 'World']);
@@ -267,5 +268,22 @@ describe('SRT cue numbers', () => {
     expect(texts(`${one}\n42\n`)).toEqual(['Hello\n\n42']);
     expect(texts(`${one}2\n`)).toEqual(['Hello\n2']);
     expect(texts(`${one}if a < b and c > d <i>x</i>\n`)).toEqual(['Hello\nif a < b and c > d x']);
+  });
+});
+
+describe('SRT text that resembles times or cue numbers', () => {
+  const one = '1\n00:00:00,000 --> 00:00:01,000\n';
+  const times = '00:00:01,000 --> 00:00:02,000\nNext';
+  it.each([
+    ['01:23.45 vs 01:24.55', `\n\n2\n${times}`],
+    ['01:23.45 - 01:24.55', `\n\n2\n${times}`],
+    ['1\n12:30:00 PM', `\n\n2\n${times}`],
+    ['2', `\n\n${times}`],
+    ['Score\n2', `\n\n${times}`],
+  ])('keeps %j', (text, rest) => {
+    let skipped = 0;
+    const cues = parseSubtitles(one + text + rest, () => skipped++);
+    expect(cues.map((cue) => cue.text)).toEqual([text, 'Next']);
+    expect(skipped).toBe(0);
   });
 });

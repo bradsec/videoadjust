@@ -100,8 +100,9 @@ function decodeEntities(text: string): string {
 // Styling tags, karaoke times and `{\an8}` codes. A `<` before a space or number is text.
 const TAGS = /<\/?[a-z][^<>]*>|<\/>|<[\d:.]+>|\{\\[^{}]*\}/gi;
 const isNumber = (line = '') => /^\s*\d+\s*$/.test(line);
-const TWO_TIMES = new RegExp(`^\\s*${TIME.source}.*?${TIME.source}`);
-const STARTS_WITH_TIME = new RegExp(`^\\s*(?:${TIME.source}|\\d+:\\d{1,2}:\\d{2})`);
+// Cue times with a mistyped arrow. Hours are required, so race times in dialogue stay text.
+const TWO_TIMES = /^\s*\d+:\d{1,2}:\d{2}[.,]\d{1,3}[^\p{L}\p{N}]*\d+:\d{1,2}:\d{2}[.,]\d{1,3}/u;
+const STARTS_WITH_TIME = /^\s*\d+:\d{1,2}:\d{2}/;
 
 /** True when a line of cue times also holds words, which are not part of any caption. */
 function hasWordsBesideTimes(line: string): boolean {
@@ -120,7 +121,8 @@ function hasWordsBesideTimes(line: string): boolean {
  *
  * SRT files often have missing or extra blank lines and mistyped arrows, so an SRT cue starts at a
  * line of times wherever it is: one with `-->`, one that starts with two times, or one that starts
- * with a time under a cue number. Everything up to the next cue is its text, except cue numbers.
+ * with a time under a cue number that follows a blank line. Everything up to the next cue is its
+ * text, except cue numbers.
  */
 export function parseSubtitles(text: string, onSkipped?: () => void): Caption[] {
   const lines = text
@@ -143,15 +145,17 @@ export function parseSubtitles(text: string, onSkipped?: () => void): Caption[] 
     const previous = above;
     above = at;
     const adjacent = previous === at - 1;
+    const afterBlank = !lines[previous - 1]?.trim();
     const alone =
-      !lines[previous - 1]?.trim() ||
-      (last && last.number !== null && Number(lines[previous]) === last.number + 1);
+      afterBlank || (last && last.number !== null && Number(lines[previous]) === last.number + 1);
     // Inside a cue's text, or before a blank line, a number is only a cue number in a file that
-    // numbers its cues. It is alone after a blank line, or when it continues the numbering.
+    // numbers its cues. A number attached to dialogue and followed by a blank line stays text.
     const numbersCues = !last || last.number !== null;
     const numbered =
-      isNumber(lines[previous]) && (adjacent ? alone || numbersCues : !vtt && alone && numbersCues);
-    const mistyped = !vtt && (TWO_TIMES.test(line) || (numbered && STARTS_WITH_TIME.test(line)));
+      isNumber(lines[previous]) &&
+      (adjacent ? alone || numbersCues : !vtt && afterBlank && numbersCues);
+    const mistyped =
+      !vtt && (TWO_TIMES.test(line) || (numbered && afterBlank && STARTS_WITH_TIME.test(line)));
     if (!mistyped && (timed || !line.includes('-->'))) return;
     // The line above the times is the cue's number or name, not text of the cue before it.
     const name = numbered ? previous : timed ? at : Math.max(blockStart, at - 1);
