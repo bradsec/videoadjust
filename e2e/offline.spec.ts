@@ -1,3 +1,6 @@
+import { readFile } from 'node:fs/promises';
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { expect, test } from '@playwright/test';
 import type { Capabilities } from '../src/core/types';
 
@@ -134,4 +137,70 @@ test('activation deletes caches left by the old videoresize and videomate names'
       (await caches.keys()).some((k) => k.startsWith('videoadjust-')),
     ),
   ).toBe(true);
+});
+
+// WebKit lost most of the cache here when a retried install wrote entries at the same time.
+test('an update that failed once and is retried still works offline', async ({ page, context }) => {
+  const dist = new URL('../dist/', import.meta.url);
+  const types: Record<string, string> = {
+    html: 'text/html',
+    js: 'text/javascript',
+    css: 'text/css',
+  };
+  let version = '';
+  let failing = false;
+  const server = createServer((request, response) => {
+    void (async () => {
+      const path = request.url === '/' ? 'index.html' : request.url!.slice(1);
+      try {
+        if (failing && path.includes('mp3-encoder')) throw new Error('offline');
+        let body = await readFile(new URL(path, dist));
+        if (path === 'sw.js')
+          body = Buffer.from(body.toString().replace(/const VERSION = '/, `$&${version}`));
+        const type = types[path.split('.').at(-1)!] ?? 'application/octet-stream';
+        response.writeHead(200, { 'content-type': type }).end(body);
+      } catch {
+        response.writeHead(503).end();
+      }
+    })();
+  });
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const update = () =>
+    page.evaluate(async () => {
+      const registration = (await navigator.serviceWorker.getRegistration())!;
+      await registration.update().catch(() => {});
+      const worker = registration.installing ?? registration.waiting;
+      while (worker && worker.state !== 'activated' && worker.state !== 'redundant')
+        await new Promise((resolve) => (worker.onstatechange = resolve));
+      return worker?.state ?? 'redundant';
+    });
+  const entries = () =>
+    page.evaluate(async () => {
+      const names = (await caches.keys()).filter((name) => name.startsWith('videoadjust-'));
+      return (await (await caches.open(names.at(-1)!)).keys()).length;
+    });
+  try {
+    await page.goto(`http://127.0.0.1:${(server.address() as AddressInfo).port}/`);
+    await page.evaluate(() => navigator.serviceWorker.ready);
+    await expect.poll(() => page.evaluate(() => !!navigator.serviceWorker.controller)).toBe(true);
+    const complete = await entries();
+    // Empty the first cache so that the update downloads every file.
+    await page.evaluate(async () => {
+      const cache = await caches.open((await caches.keys())[0]!);
+      for (const request of await cache.keys())
+        if (request.url.includes('/assets/')) await cache.delete(request);
+    });
+    version = 'next-';
+    failing = true;
+    expect(await update()).toBe('redundant');
+    failing = false;
+    expect(await update()).toBe('activated');
+    expect(await entries()).toBe(complete);
+    await context.setOffline(true);
+    await page.reload();
+    await expect(page.getByRole('button', { name: 'Choose video' })).toBeVisible();
+  } finally {
+    server.closeAllConnections();
+    server.close();
+  }
 });

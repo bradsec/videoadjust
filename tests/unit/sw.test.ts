@@ -93,3 +93,39 @@ test.each([false, true])(
     expect(cache.put).toHaveBeenCalledTimes(1);
   },
 );
+
+function loadWorker(expression: string, globals: Record<string, unknown>) {
+  return runInNewContext(
+    `${readFileSync(new URL('../../public/sw.js', import.meta.url), 'utf8')
+      .replace('__VA_PRECACHE__', './assets/main-Abcd1234.js')
+      .replace('__VA_HASHED__', './assets/main-Abcd1234.js')}\n${expression}`,
+    {
+      self: { registration: { scope: 'https://videoadjust.test/' }, addEventListener: () => {} },
+      URL,
+      Request,
+      ...globals,
+    },
+  ) as unknown;
+}
+
+test('install refuses a hashed file the server cannot give', async () => {
+  const cache = { put: vi.fn(), addAll: vi.fn() };
+  const precache = loadWorker('precache', {
+    caches: { keys: async () => [], open: async () => cache },
+    fetch: async () => new Response('busy', { status: 503 }),
+  }) as () => Promise<void>;
+  await expect(precache()).rejects.toThrow('HTTP 503');
+  expect(cache.put).not.toHaveBeenCalled();
+});
+
+test('a cached HTML page is not used as an app file', async () => {
+  const html = () => new Response('page', { headers: { 'Content-Type': 'text/html' } });
+  const cache = { match: async () => html(), put: vi.fn() };
+  const cacheFirst = loadWorker('cacheFirst', {
+    caches: { match: async () => html(), open: async () => cache },
+    fetch: async () => new Response('script', { headers: { 'Content-Type': 'text/javascript' } }),
+  }) as (request: Request) => Promise<Response>;
+  const request = new Request('https://videoadjust.test/assets/main-Abcd1234.js');
+  expect(await (await cacheFirst(request)).text()).toBe('script');
+  expect(cache.put).toHaveBeenCalledTimes(1);
+});

@@ -30,15 +30,19 @@ async function precache() {
     // Only Vite's fingerprinted output is immutable across releases.
     if (!HASHED.has(path)) {
       fresh.push(request);
-      return;
+      return null;
     }
     const hit = previous && (await previous.match(request, { ignoreVary: true }));
     const response = hit && !isHtml(hit) ? hit : await fetch(request);
     if (isHtml(response)) throw new Error(`Unexpected HTML for ${path}`);
     if (response.status !== 200) throw new Error(`HTTP ${response.status} for ${path}`);
-    await cache.put(request, response);
+    return { request, response };
   });
-  await Promise.all([...assets, cache.addAll(fresh)]);
+  // Download together but write in turn: in WebKit, writing entries at the same time into a cache
+  // left by a failed install loses most of them.
+  for (const asset of await Promise.all(assets))
+    if (asset) await cache.put(asset.request, asset.response);
+  await cache.addAll(fresh);
 }
 
 self.addEventListener('install', (event) => {
