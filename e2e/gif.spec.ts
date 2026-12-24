@@ -72,6 +72,58 @@ test('encodes a boomerang GIF with forward and reverse frames', async ({ page })
   expect(result).toMatchObject({ frames: 8, lastProgress: 1 });
 });
 
+// The clip is red until 2 s, then green. The frames between store no changed pixels, so the
+// browser must keep the earlier picture under them, and the last one must stay.
+test('a play-once GIF plays through to its last frame in the browser', async ({ page }) => {
+  await page.goto('/e2e/harness.html');
+  await page.setInputFiles(
+    '#file',
+    new URL('../tests/fixtures/held-frame.mp4', import.meta.url).pathname,
+  );
+  const settings: GifSettings = {
+    trim: { start: 1, end: 3 },
+    size: 160,
+    fps: 5,
+    loop: 'once',
+    colors: 64,
+    compression: 'balanced',
+  };
+  const result = ok(await page.evaluate((value) => window.vrHarness.exportGif(value), settings));
+  expect(result.frames).toBe(10);
+  // Sampled from the first frame.
+  const [red, green] = result.pixelSamples[0]!;
+  expect(red).toBeGreaterThan(200);
+  expect(green).toBeLessThan(50);
+  await page.evaluate((url) => {
+    const image = new Image();
+    image.id = 'played';
+    image.src = url;
+    document.body.append(image);
+  }, result.url);
+  const image = page.locator('#played');
+  const centre = async () => {
+    const shot = (await image.screenshot()).toString('base64');
+    return page.evaluate(async (data) => {
+      const picture = new Image();
+      picture.src = `data:image/png;base64,${data}`;
+      await picture.decode();
+      const context = new OffscreenCanvas(1, 1).getContext('2d')!;
+      context.drawImage(picture, -picture.width / 2, -picture.height / 2);
+      return [...context.getImageData(0, 0, 1, 1).data.slice(0, 3)];
+    }, shot);
+  };
+  const isGreen = async () => {
+    const [r, g] = await centre();
+    return r! < 50 && g! > 200;
+  };
+  await expect.poll(isGreen).toBe(true);
+  // Longer than the whole clip: a repeating GIF would be red again.
+  for (let i = 0; i < 6; i++) {
+    await page.waitForTimeout(400);
+    expect(await isGreen()).toBe(true);
+  }
+});
+
 test('GIF tab shows settings and exports an image result', { tag: '@mobile' }, async ({ page }) => {
   test.setTimeout(90_000);
   await page.addInitScript(() => {

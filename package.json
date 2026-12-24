@@ -30,7 +30,6 @@
     "@mediabunny/aac-encoder": "1.66.8",
     "@mediabunny/ac3": "1.66.8",
     "@mediabunny/mp3-encoder": "1.66.8",
-    "gifenc": "1.0.3",
     "mediabunny": "1.66.8"
   },
   "devDependencies": {

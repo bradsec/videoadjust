@@ -29,7 +29,6 @@ export const LINK_URLS = [
   REPO_URL,
   'https://github.com/bradsec',
   'https://mediabunny.dev/',
-  'https://github.com/mattdesl/gifenc',
   'https://lucide.dev/',
   'https://ko-fi.com/bradsec',
 ];

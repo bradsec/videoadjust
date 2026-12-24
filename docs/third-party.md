@@ -10,7 +10,6 @@ Shipped libraries, icons and related type packages:
 | @mediabunny/aac-encoder           | MPL-2.0 (unmodified), embeds FFmpeg AAC encoder under LGPL-2.1-or-later | https://github.com/Vanilagy/mediabunny/tree/main/packages/aac-encoder                           |
 | @mediabunny/mp3-encoder           | MPL-2.0 (unmodified), embeds LAME 3.100 under LGPL-2.0-or-later         | https://github.com/Vanilagy/mediabunny/tree/main/packages/mp3-encoder                           |
 | @mediabunny/ac3                   | MPL-2.0 (unmodified), embeds FFmpeg AC-3/E-AC-3 under LGPL-2.1-or-later | https://github.com/Vanilagy/mediabunny/tree/main/packages/ac3                                   |
-| gifenc                            | MIT                                                                     | https://github.com/mattdesl/gifenc                                                              |
 | Lucide Icons 1.61.0               | ISC; some icons derive from Feather under MIT                           | https://lucide.dev/                                                                             |
 | @types/dom-webcodecs              | MIT (type declarations only, not shipped)                               | https://github.com/DefinitelyTyped/DefinitelyTyped/tree/master/types/dom-webcodecs              |
 | @types/dom-mediacapture-transform | MIT (type declarations only, not shipped)                               | https://github.com/DefinitelyTyped/DefinitelyTyped/tree/master/types/dom-mediacapture-transform |

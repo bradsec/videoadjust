@@ -54,6 +54,8 @@ export type GifResult =
       outputBytes: number;
       lastProgress: number;
       pixelSamples: [number, number, number][];
+      /** Object URL of the GIF, for playing it in the page. */
+      url: string;
     }
   | { ok: false; error: { name: string; message: string } };
 
@@ -203,6 +205,7 @@ const harness = {
         outputBytes: bytes.byteLength,
         lastProgress,
         pixelSamples: await sampleGifPixels(blob, points),
+        url: URL.createObjectURL(blob),
       };
     } catch (err) {
       return failure(err);

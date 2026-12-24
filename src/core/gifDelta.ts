@@ -1,6 +1,5 @@
-import { applyPalette, quantize, type GifPalette } from 'gifenc';
-
-export type GifFrame = { index: Uint8Array; palette: GifPalette; transparentIndex: number | null };
+import { quantize, type GifPalette } from './gifPalette';
+import type { GifFrame } from './gifWriter';
 
 // Above this share of changed pixels a delta frame is larger than a full one: scattered
 // transparent pixels break the runs LZW compresses well, as measured on noisy footage.
@@ -28,8 +27,7 @@ export function createDeltaEncoder(
   let shown: Uint8ClampedArray | null = null;
 
   const full = (rgba: Uint8ClampedArray, pixels: number): GifFrame => {
-    const palette = quantize(rgba, colors);
-    const index = applyPalette(rgba, palette);
+    const { index, palette } = quantize(rgba, colors);
     shown ??= new Uint8ClampedArray(rgba.length);
     for (let p = 0; p < pixels; p++) paint(shown, p * 4, palette[index[p]!]!);
     return { index, palette, transparentIndex: null };
@@ -54,8 +52,7 @@ export function createDeltaEncoder(
     changed.forEach((p, i) => subset.set(rgba.subarray(p * 4, p * 4 + 4), i * 4));
     // One slot stays free for transparency; it is added after mapping so no changed
     // pixel can land on it.
-    const palette = quantize(subset, colors - 1);
-    const mapped = applyPalette(subset, palette);
+    const { index: mapped, palette } = quantize(subset, colors - 1);
     const transparentIndex = palette.length;
     const index = new Uint8Array(pixels).fill(transparentIndex);
     changed.forEach((p, i) => {
