@@ -1,3 +1,5 @@
+import * as gif from '../../src/core/gifExport';
+import * as sinks from '../../src/core/sink';
 import { describe, expect, it, vi } from 'vitest';
 import { ConversionCanceledError, Mp3OutputFormat, Quality, type Input } from 'mediabunny';
 import type { AudioFormat } from '../../src/core/audioExtract';
@@ -541,6 +543,7 @@ describe('export flow', () => {
       probeCapabilities: () => Promise.resolve(capabilities),
       canEncodeVideo,
       readSource,
+      exportGif: gif.exportGif,
       startConversion,
       checkConversion,
       openSink,
@@ -574,6 +577,67 @@ describe('export flow', () => {
       progress: (p: number, b: number) => progress(p, b),
     };
   }
+
+  it.each(['memory', 'file', 'cancel', 'failure', 'superseded'])('GIF export %s', async (mode) => {
+    const file = mode === 'file';
+
+    const open = vi.spyOn(sinks, 'openGifSink');
+    let resolve!: (result: Awaited<ReturnType<typeof gif.exportGif>>) => void;
+    let reject!: (error: Error) => void;
+    const run = vi.spyOn(gif, 'exportGif').mockReturnValue(
+      new Promise((res, rej) => {
+        resolve = res;
+        reject = rej;
+      }),
+    );
+    try {
+      const t = exportSetup({ fileStreamSave: file });
+      open.mockResolvedValue(t.sink);
+      const { ctl } = t;
+      ctl.dispatch({ type: 'setTool', tool: 'gif' });
+      ctl.dispatch({ type: 'export' });
+      await flush();
+      expect(open).toHaveBeenCalledWith(
+        expect.objectContaining({ kind: file ? 'file-stream' : 'memory' }),
+        'clip-animated.gif',
+      );
+      expect(run).toHaveBeenCalledOnce();
+      const bytes = new Uint8Array(12);
+      if (mode === 'cancel' || mode === 'superseded') {
+        ctl.dispatch({ type: mode === 'cancel' ? 'cancel' : 'reset' });
+        const state = ctl.getState();
+        resolve({ bytes, styleDropped: false });
+        await flush();
+        expect(ctl.getState()).toBe(state);
+        expect(t.sink.finish).not.toHaveBeenCalled();
+        if (mode === 'cancel') expect(t.sink.abort).toHaveBeenCalled();
+      } else if (mode === 'failure') {
+        reject(new Error('encode'));
+        await flush();
+        expect(t.sink.abort).toHaveBeenCalled();
+        expect(ctl.getState()).toMatchObject({
+          kind: 'prepare',
+          notice: { title: 'The GIF export failed' },
+        });
+      } else {
+        resolve({ bytes, styleDropped: true });
+        await flush();
+        expect(t.sink.finish).toHaveBeenCalledWith(bytes);
+        expect(ctl.getState()).toMatchObject({
+          kind: 'result',
+          styleDropped: true,
+          output: {
+            sizeBytes: 12,
+            blob: file ? null : expect.any(Blob),
+            info: { containerMime: 'image/gif' },
+          },
+        });
+      }
+    } finally {
+      run.mockRestore();
+      open.mockRestore();
+    }
+  });
 
   it('runs export through working to result with a smaller output', async () => {
     const t = exportSetup();

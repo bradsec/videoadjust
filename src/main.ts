@@ -1,3 +1,4 @@
+import { exportGif } from './core/gifExport';
 import './styles/tokens.css';
 import './styles/shell.css';
 import './styles/controls.css';
@@ -48,6 +49,7 @@ createApp(document.getElementById('app')!, {
   canEncodeVideo,
   readSource,
   startConversion,
+  exportGif,
   checkConversion,
   openSink,
   ensureMp3Encoder,

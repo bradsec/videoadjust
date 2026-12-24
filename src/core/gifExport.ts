@@ -231,20 +231,33 @@ function gifSampleTime(time: number, settings: GifSettings, resolution: number) 
     : time;
 }
 
-export async function exportGif(
-  input: Input,
-  source: SourceInfo,
-  settings: GifSettings,
-  transform: Settings['transform'],
-  signal: AbortSignal,
-  onProgress: (progress: number) => void,
-  overlays?: Settings['overlays'],
-  assets: OverlayAssets = {},
-  style?: Settings['style'],
-  fit?: FitSettings,
-  captions?: Settings['captions'],
-  cutFade?: number,
-): Promise<{ bytes: Uint8Array; styleDropped: boolean }> {
+export async function exportGif({
+  input,
+  source,
+  settings,
+  transform,
+  signal,
+  onProgress,
+  overlays,
+  assets = {},
+  style,
+  fit,
+  captions,
+  cutFade,
+}: {
+  input: Input;
+  source: SourceInfo;
+  settings: GifSettings;
+  transform: Settings['transform'];
+  signal: AbortSignal;
+  onProgress: (progress: number) => void;
+  overlays?: Settings['overlays'];
+  assets?: OverlayAssets;
+  style?: Settings['style'];
+  fit?: FitSettings;
+  captions?: Settings['captions'];
+  cutFade?: number;
+}): Promise<{ bytes: Uint8Array; styleDropped: boolean }> {
   const video = source.video;
   const track = await input.getPrimaryVideoTrack();
   if (!video || !track) throw new Error('GIF export needs a video track.');

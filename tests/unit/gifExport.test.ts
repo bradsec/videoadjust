@@ -181,14 +181,14 @@ describe('GIF frames', () => {
         const track = (await input.getPrimaryVideoTrack())!;
         const info = source();
         await expect(
-          exportGif(
-            input,
-            info,
-            { ...autoGifSettings(info)!, trim: { start, end: 3 }, fps: 10, cuts },
-            undefined,
-            new AbortController().signal,
-            () => {},
-          ),
+          exportGif({
+            input: input,
+            source: info,
+            settings: { ...autoGifSettings(info)!, trim: { start, end: 3 }, fps: 10, cuts },
+            transform: undefined,
+            signal: new AbortController().signal,
+            onProgress: () => {},
+          }),
         ).rejects.toThrow('could not be decoded');
         const times = requests.mock.calls[0]![0] as number[];
         const packet = await new EncodedPacketSink(track).getPacket(times[index]!);

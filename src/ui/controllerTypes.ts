@@ -116,6 +116,7 @@ export type AppAction =
   | { type: 'reset' };
 
 export interface AppDeps {
+  exportGif: typeof import('../core/gifExport').exportGif;
   readAddedAudio?: typeof readAddedAudio;
   probeCapabilities: typeof probeCapabilitiesFn;
   canEncodeVideo: typeof canEncodeVideo;

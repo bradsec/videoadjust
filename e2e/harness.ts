@@ -188,17 +188,17 @@ const harness = {
       const read = await readSource(selected);
       input = read.input;
       let lastProgress = 0;
-      const { bytes } = await exportGif(
-        input,
-        read.info,
-        settings,
-        transform,
-        new AbortController().signal,
-        (progress) => {
+      const { bytes } = await exportGif({
+        input: input,
+        source: read.info,
+        settings: settings,
+        transform: transform,
+        signal: new AbortController().signal,
+        onProgress: (progress) => {
           lastProgress = progress;
         },
-        overlays,
-      );
+        overlays: overlays,
+      });
       const blob = new Blob([new Uint8Array(bytes)], { type: 'image/gif' });
       return {
         ok: true,

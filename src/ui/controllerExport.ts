@@ -15,14 +15,14 @@ import {
 } from '../core/convert';
 import { estimateBytes } from '../core/estimate';
 import {
-  exportGif,
+  type GifSettings,
   gifBudgetError,
   gifDimensions,
   gifFrameCount,
   gifPlaybackSeconds,
   gifOutputName,
 } from '../core/gifExport';
-import { chooseSink, openGifSink, type OpenSink, type SinkPlan } from '../core/sink';
+import { chooseSink, openGifSink, type GifSink, type OpenSink, type SinkPlan } from '../core/sink';
 import type { SourceInfo } from '../core/types';
 import { formatBytes } from './format';
 import { audioMixSource, codecLabel, outputNameFor } from './controllerSettings';
@@ -85,23 +85,23 @@ export function createExportFlow(
     prep: Extract<AppState, { kind: 'prepare' }>,
     confirmed: boolean,
   ): Promise<void> {
-    if (prep.tool === 'gif' && prep.gifSettings) {
-      await startGifExport(prep);
-      return;
-    }
-    const { source, caps: c } = prep;
-    // Tool 'audio' always has audioSettings (see Loaded).
-    const spec =
-      prep.tool === 'audio' && prep.audioSettings
+    const settings = prep.tool === 'gif' ? prep.gifSettings : null;
+    const spec = settings
+      ? gifSpec(prep, settings)
+      : prep.tool === 'audio' && prep.audioSettings
         ? audioSpec(prep, prep.audioSettings)
         : shrinkSpec(prep);
+    if (!spec) return;
     const { estimate, outputName, mime } = spec;
-    const plan = chooseSink({
-      estimateBytes: estimate.mid,
-      fileStreamSave: c.fileStreamSave,
-      deviceMemoryGB: deps.deviceMemoryGB,
-    });
-    if (plan.kind === 'memory' && plan.warn && !confirmed) {
+    const plan: SinkPlan =
+      'settings' in spec
+        ? spec.plan
+        : chooseSink({
+            estimateBytes: estimate.mid,
+            fileStreamSave: prep.caps.fileStreamSave,
+            deviceMemoryGB: deps.deviceMemoryGB,
+          });
+    if (!('settings' in spec) && plan.kind === 'memory' && plan.warn && !confirmed) {
       setState({
         ...prep,
         notice: {
@@ -116,50 +116,67 @@ export function createExportFlow(
     const token = ++exportToken;
     let base: Loaded = prep;
     setState({ ...prep, notice: undefined, exporting: true });
-    const blocked = await spec.preflight();
-    if (token !== exportToken) return;
-    if (blocked) {
-      toPrepare(base, blocked);
-      return;
-    }
-    // Mediabunny validates the tracks only once a conversion is set up, so run that check on an
-    // unstarted output first: a conversion that cannot work never opens the save picker.
-    try {
-      await deps.checkConversion(base.input, spec.job, spec.format(plan.kind));
-    } catch (err) {
+    if (!('settings' in spec)) {
+      const blocked = await spec.preflight();
       if (token !== exportToken) return;
-      if (err instanceof ConversionInvalidError) {
-        toPrepare(base, { tone: 'error', title: spec.invalidTitle, message: err.message });
+      if (blocked) {
+        toPrepare(base, blocked);
         return;
       }
-      // The real conversion reports its own failure, so an unexpected probe error does not block it.
-      console.warn('export conversion check failed', err);
+      // Mediabunny validates the tracks only once a conversion is set up, so run that check on an
+      // unstarted output first: a conversion that cannot work never opens the save picker.
+      try {
+        await deps.checkConversion(base.input, spec.job, spec.format(plan.kind));
+      } catch (err) {
+        if (token !== exportToken) return;
+        if (err instanceof ConversionInvalidError) {
+          toPrepare(base, { tone: 'error', title: spec.invalidTitle, message: err.message });
+          return;
+        }
+        // The real conversion reports its own failure, so an unexpected probe error does not block it.
+        console.warn('export conversion check failed', err);
+      }
+      if (token !== exportToken) return;
     }
-    if (token !== exportToken) return;
-
-    let sink: OpenSink;
+    let output:
+      { gif: true; sink: GifSink; controller: AbortController } | { gif: false; sink: OpenSink };
+    const gif = 'settings' in spec;
     try {
-      sink = await deps.openSink(plan, outputName, mime);
+      output = gif
+        ? {
+            gif: true,
+            sink: await openGifSink(plan, outputName),
+            controller: new AbortController(),
+          }
+        : { gif: false, sink: await deps.openSink(plan, outputName, mime) };
     } catch (err) {
       if (token !== exportToken) return;
       if (isAbortError(err)) {
         toPrepare(base);
         return;
       }
-      console.error('opening the output failed', err);
+      console.error(gif ? 'opening the GIF output failed' : 'opening the output failed', err);
       toPrepare(base, {
         tone: 'error',
-        title: 'The new file could not be created',
+        title: gif ? 'The GIF file could not be created' : 'The new file could not be created',
         message: 'Choose another place to save it, or try again.',
       });
       return;
     }
+    const { sink } = output;
     if (token !== exportToken) {
       void sink.abort();
       return;
     }
     base = withPreviewCopy(base);
 
+    const controller = output.gif ? output.controller : null;
+    committing = false;
+    if (controller)
+      cancelExport = () => {
+        controller.abort();
+        void sink.abort();
+      };
     let bytes = 0;
     const startedAt = Date.now();
     setState({
@@ -167,58 +184,97 @@ export function createExportFlow(
       kind: 'working',
       outputName,
       sinkKind: plan.kind,
-      estimate,
+      estimate: gif ? { low: 0, high: 0 } : estimate,
       progress: 0,
       bytes: 0,
       startedAt,
     });
     try {
-      const job = deps.startConversion({
-        input: base.input,
-        job: spec.job,
-        format: spec.format(plan.kind),
-        target: sink.target,
-        onProgress(p, written, phase) {
-          bytes = written;
-          if (token === exportToken) {
-            const state = getState();
-            if (state.kind === 'working')
-              setState({ ...state, progress: p, bytes: written, phase });
-          }
-        },
-      });
-      committing = false;
-      cancelExport = () => {
-        void sink.abort();
-        void job.cancel();
-      };
-      await job.done;
+      let data: Uint8Array | undefined;
+      if (controller && 'settings' in spec) {
+        const settings = spec.settings;
+        const result = await deps.exportGif({
+          input: base.input,
+          source: base.source,
+          settings: settings,
+          transform: base.settings.transform,
+          signal: controller.signal,
+          onProgress: (progress) => {
+            if (token === exportToken) {
+              const state = getState();
+              if (state.kind === 'working') setState({ ...state, progress });
+            }
+          },
+          overlays: base.settings.overlays,
+          assets: base.overlayAssets,
+          style: base.settings.style,
+          fit: base.settings.fit,
+          captions: base.settings.captions,
+          cutFade: base.settings.cutFade,
+        });
+        data = result.bytes;
+        bytes = data.byteLength;
+        spec.styleDropped = result.styleDropped;
+      } else if (!output.gif && 'job' in spec) {
+        const job = deps.startConversion({
+          input: base.input,
+          job: spec.job,
+          format: spec.format(plan.kind),
+          target: output.sink.target,
+          onProgress(p, written, phase) {
+            bytes = written;
+            if (token === exportToken) {
+              const state = getState();
+              if (state.kind === 'working')
+                setState({ ...state, progress: p, bytes: written, phase });
+            }
+          },
+        });
+
+        cancelExport = () => {
+          void sink.abort();
+          void job.cancel();
+        };
+        await job.done;
+      }
       if (token !== exportToken) return;
       committing = true;
-      const blob = await sink.finish();
+      const blob = output.gif ? await output.sink.finish(data!) : await output.sink.finish();
       if (token !== exportToken) return;
       cancelExport = undefined;
-      const info = blob
-        ? await describeBlob(blob, outputName, mime, () => spec.describe(blob.size))
-        : spec.describe(bytes);
+      const info =
+        blob && !gif
+          ? await describeBlob(blob, outputName, mime, () => spec.describe(blob.size))
+          : spec.describe(bytes);
       if (token !== exportToken) return;
-      const sizeBytes = blob ? blob.size : bytes;
+      const sizeBytes = blob && !gif ? blob.size : bytes;
       setState({
         ...base,
         kind: 'result',
         outputName,
         sinkKind: plan.kind,
         elapsedMs: Date.now() - startedAt,
-        styleDropped: spec.job.styleDropped,
-        notSmaller: sizeBytes >= source.sizeBytes,
+        styleDropped: gif ? spec.styleDropped : spec.job.styleDropped,
+        notSmaller: sizeBytes >= base.source.sizeBytes,
         output: { blob, sizeBytes, url: blob ? URL.createObjectURL(blob) : null, info },
       });
     } catch (err) {
-      if (plan.kind === 'file-stream') await sink.abort();
+      if (gif || plan.kind === 'file-stream') await sink.abort();
       if (token !== exportToken) return;
       cancelExport = undefined;
       const partial = plan.kind === 'file-stream' ? ` ${leftover()}` : '';
-      if (err instanceof ConversionCanceledError) {
+      if (gif) {
+        if (isAbortError(err)) {
+          toPrepare(base);
+          return;
+        }
+        console.error('GIF export failed', err);
+        toPrepare(base, {
+          tone: 'error',
+          title: 'The GIF export failed',
+          message: 'Could not make the GIF. Try a shorter trim, lower frame rate, or smaller size.',
+        });
+      } else if (err instanceof ConversionCanceledError) {
         toPrepare(
           base,
           partial ? { tone: 'info', title: 'Export cancelled', message: leftover() } : undefined,
@@ -240,9 +296,7 @@ export function createExportFlow(
     }
   }
 
-  async function startGifExport(prep: Extract<AppState, { kind: 'prepare' }>): Promise<void> {
-    const settings = prep.gifSettings;
-    if (!settings) return;
+  function gifSpec(prep: Loaded, settings: GifSettings) {
     const { width, height } = gifDimensions(
       settings,
       prep.source,
@@ -260,117 +314,33 @@ export function createExportFlow(
     const plan: SinkPlan = prep.caps.fileStreamSave
       ? { kind: 'file-stream' }
       : { kind: 'memory', warn: false };
-    const token = ++exportToken;
-    let base: Loaded = prep;
-    setState({ ...prep, notice: undefined, exporting: true });
-    let sink;
-    try {
-      sink = await openGifSink(plan, outputName);
-    } catch (err) {
-      if (token !== exportToken) return;
-      if (isAbortError(err)) {
-        toPrepare(base);
-        return;
-      }
-      console.error('opening the GIF output failed', err);
-      toPrepare(base, {
-        tone: 'error',
-        title: 'The GIF file could not be created',
-        message: 'Choose another place to save it, or try again.',
-      });
-      return;
-    }
-    if (token !== exportToken) {
-      void sink.abort();
-      return;
-    }
-    base = withPreviewCopy(base);
-    const controller = new AbortController();
-    committing = false;
-    cancelExport = () => {
-      controller.abort();
-      void sink.abort();
-    };
-    const startedAt = Date.now();
-    setState({
-      ...base,
-      kind: 'working',
+    return {
+      settings,
+      plan,
       outputName,
-      sinkKind: plan.kind,
-      estimate: { low: 0, high: 0 },
-      progress: 0,
-      bytes: 0,
-      startedAt,
-    });
-    try {
-      const { bytes, styleDropped } = await exportGif(
-        base.input,
-        base.source,
-        settings,
-        base.settings.transform,
-        controller.signal,
-        (progress) => {
-          if (token === exportToken) {
-            const state = getState();
-            if (state.kind === 'working') setState({ ...state, progress });
-          }
-        },
-        base.settings.overlays,
-        base.overlayAssets,
-        base.settings.style,
-        base.settings.fit,
-        base.settings.captions,
-        base.settings.cutFade,
-      );
-      if (token !== exportToken) return;
-      committing = true;
-      const blob = await sink.finish(bytes);
-      if (token !== exportToken) return;
-      cancelExport = undefined;
-      const sizeBytes = bytes.byteLength;
-      const info: SourceInfo = {
-        name: outputName,
-        sizeBytes,
-        durationSec: seconds,
-        containerMime: 'image/gif',
-        video: {
-          codec: 'gif',
-          decodable: true,
-          displayWidth: width,
-          displayHeight: height,
-          rotation: 0,
-          fps: settings.fps,
-          bitrate: null,
-        },
-        audio: null,
-      };
-      setState({
-        ...base,
-        kind: 'result',
-        outputName,
-        sinkKind: plan.kind,
-        elapsedMs: Date.now() - startedAt,
-        styleDropped,
-        notSmaller: sizeBytes >= base.source.sizeBytes,
-        output: { blob, sizeBytes, url: blob ? URL.createObjectURL(blob) : null, info },
-      });
-    } catch (err) {
-      await sink.abort();
-      if (token !== exportToken) return;
-      cancelExport = undefined;
-      if (isAbortError(err)) {
-        toPrepare(base);
-        return;
-      }
-      console.error('GIF export failed', err);
-      toPrepare(base, {
-        tone: 'error',
-        title: 'The GIF export failed',
-        message: 'Could not make the GIF. Try a shorter trim, lower frame rate, or smaller size.',
-      });
-    }
+      mime: 'image/gif',
+      estimate: { low: 0, high: 0, mid: 0 },
+      styleDropped: false,
+      describe(sizeBytes: number): SourceInfo {
+        return {
+          name: outputName,
+          sizeBytes,
+          durationSec: seconds,
+          containerMime: 'image/gif',
+          video: {
+            codec: 'gif',
+            decodable: true,
+            displayWidth: width,
+            displayHeight: height,
+            rotation: 0,
+            fps: settings.fps,
+            bitrate: null,
+          },
+          audio: null,
+        };
+      },
+    };
   }
-
   function shrinkSpec(prep: Loaded): ExportSpec {
     const { settings, source } = prep;
     const mime = settings.container === 'webm' ? 'video/webm' : 'video/mp4';

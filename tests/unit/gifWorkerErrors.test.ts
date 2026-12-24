@@ -70,17 +70,17 @@ it('returns GIF bytes with one visible-warning flag after a style failure', asyn
     getPrimaryVideoTrack: async () => ({ getFirstTimestamp: async () => 0 }),
   } as unknown as Input;
   expect(
-    await exportGif(
-      input,
-      source,
-      autoGifSettings(source)!,
-      undefined,
-      new AbortController().signal,
-      () => {},
-      undefined,
-      {},
-      styles.normalizeStyle({ id: 'mono' }),
-    ),
+    await exportGif({
+      input: input,
+      source: source,
+      settings: autoGifSettings(source)!,
+      transform: undefined,
+      signal: new AbortController().signal,
+      onProgress: () => {},
+      overlays: undefined,
+      assets: {},
+      style: styles.normalizeStyle({ id: 'mono' }),
+    }),
   ).toEqual({ bytes: new Uint8Array([1, 2]), styleDropped: true });
   expect(renderer).toHaveBeenCalledTimes(1);
   expect(warn).toHaveBeenCalledTimes(1);
@@ -133,14 +133,14 @@ it.each(['before the first frame', 'while sending a frame'])(
       getPrimaryVideoTrack: async () => ({ getFirstTimestamp: async () => 0 }),
     } as unknown as Input;
     const abort = new AbortController();
-    const result = exportGif(
-      input,
-      source,
-      autoGifSettings(source)!,
-      undefined,
-      abort.signal,
-      vi.fn(),
-    ).catch((error: unknown) => error);
+    const result = exportGif({
+      input: input,
+      source: source,
+      settings: autoGifSettings(source)!,
+      transform: undefined,
+      signal: abort.signal,
+      onProgress: vi.fn(),
+    }).catch((error: unknown) => error);
     try {
       expect(
         await Promise.race([result, new Promise((resolve) => setTimeout(resolve, 0, 'pending'))]),
