@@ -39,11 +39,19 @@ describe('GIF palette', () => {
     expect(error(rgba, out)).toBe(0);
   });
 
-  it('keeps 256 distinct colours exactly', () => {
+  it('keeps 256 colours exactly when they are far enough apart', () => {
     const rgba = image(4096, (p) => [(p & 15) * 17, ((p >> 4) & 15) * 17, 90]);
     const out = quantize(rgba, 256);
     expect(out.palette).toHaveLength(256);
     expect(error(rgba, out)).toBe(0);
+  });
+
+  it('averages colours that differ too little to see', () => {
+    const out = quantize(
+      image(64, (p) => (p % 2 ? [7, 3, 7] : [0, 0, 0])),
+      64,
+    );
+    expect(out.palette).toEqual([[4, 2, 4]]);
   });
 
   it('keeps small details beside a large area of slight noise', () => {
