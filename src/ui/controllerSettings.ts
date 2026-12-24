@@ -193,107 +193,10 @@ export function validateSettings(
   const overlays = normalizeOverlays(value.overlays);
   const style = normalizeStyle(value.style);
   const fit = normalizeFit(value.fit);
-  const container =
-    availableVideoCodecs(value.container, caps).length &&
-    (value.container !== 'webm' || (!source.audio && !mix?.added) || caps.audio.opus)
-      ? value.container
-      : fallback.container;
-  const supported = availableVideoCodecs(container, caps);
-  let video: Settings['video'] = null;
-  let effectiveCrop = value.transform?.crop ?? 'original';
-  let effectiveRect: CropRect | null = null;
-  if (source.video && fallback.video) {
-    const requested = value.video ?? fallback.video;
-    const rotate = value.transform?.rotate ?? 0;
-    const rotated = rotatedSize(source.video.displayWidth, source.video.displayHeight, rotate);
-    const requestedCrop = value.transform?.crop ?? 'original';
-    const crop = requestedCrop;
-    effectiveCrop = crop;
-    const rect = normalizeCrop(rotated.width, rotated.height, crop, value.transform?.rect);
-    effectiveRect = rect;
-    const frame = videoFrameSize(source.video, rotate, crop, rect);
-    const codec = supported.includes(requested.codec)
-      ? requested.codec
-      : supported.includes(fallback.video.codec)
-        ? fallback.video.codec
-        : (supported[0] ?? fallback.video.codec);
-    const sourceEdge = Math.max(frame.width, frame.height);
-    const allowedEdges = [sourceEdge, ...auto.sizeSteps.filter((step) => step <= sourceEdge)];
-    const requestedEdge = Math.max(requested.width, requested.height);
-    // Output sides are even, so an odd source edge is requested as its rounded output edge.
-    const edge =
-      allowedEdges.find((allowed) => {
-        const size = outputSize(source.video!, rotate, crop, allowed, rect, fit);
-        return requestedEdge === allowed || requestedEdge === Math.max(size.width, size.height);
-      }) ?? Math.max(fallback.video.width, fallback.video.height);
-    const { width, height } = outputSize(source.video, rotate, crop, edge, rect, fit);
-    const fps =
-      Number.isFinite(requested.fps) && requested.fps > 0
-        ? Math.min(requested.fps, source.video.fps)
-        : fallback.video.fps;
-    const baseline = videoBaseline({ ...requested, codec, width, height, fps }, source);
-    const bitrate = Number.isFinite(requested.bitrate)
-      ? Math.round(
-          Math.min(
-            Math.max(requested.bitrate, baseline * 0.25),
-            baseline * 1.5,
-            source.video.bitrate ?? Infinity,
-          ),
-        )
-      : Math.round(baseline);
-    video = { codec, width, height, fps, bitrate };
-  }
-  let audio: Settings['audio'] = null;
-  const requestedAudio = value.audio ??
-    fallback.audio ?? {
-      codec: container === 'webm' ? 'opus' : 'aac',
-      bitrate: 160_000,
-      channels: 2,
-      copy: false,
-    };
-  const sourceAudio = !!source.audio?.decodable;
-  const includesAudio = mix
-    ? !!mix.added || (mix.original.include && sourceAudio)
-    : sourceAudio && !!value.audio;
-  if (includesAudio) {
-    const codec =
-      container === 'webm'
-        ? 'opus'
-        : caps.audio[requestedAudio.codec]
-          ? requestedAudio.codec
-          : (fallback.audio?.codec ?? 'aac');
-    const max = mix?.added ? Infinity : (source.audio?.bitrate ?? Infinity);
-    const allowed = [64_000, 96_000, 128_000, 160_000].filter((n) => n <= max);
-    const requested = requestedAudio.bitrate;
-    const bitrate = allowed.includes(requested) ? requested : Math.min(requested, max);
-    const copy =
-      !activeCuts.length &&
-      !hasAudioProcessing(value.audioProcessing) &&
-      !hasAudioMix(mix) &&
-      container === fallback.container &&
-      codec === fallback.audio?.codec &&
-      bitrate === fallback.audio.bitrate &&
-      fallback.audio.copy;
-    audio = {
-      codec,
-      bitrate: Math.max(1, bitrate),
-      channels: mix?.added ? 2 : Math.min(source.audio?.channels ?? 2, 2),
-      copy,
-    };
-  }
-  const targetSizeMB = validTargetSize(value.targetSizeMB);
-  const canCopyTarget =
-    value.targetRetryScale === undefined &&
-    !!video &&
-    !!source.video &&
-    video.codec === source.video.codec &&
-    video.width === source.video.displayWidth &&
-    video.height === source.video.displayHeight &&
-    video.fps === source.video.fps &&
-    source.containerMime.split(';', 1)[0]?.trim().toLowerCase() === `video/${container}` &&
-    (!audio ||
-      hasAudioProcessing(value.audioProcessing) ||
-      (audio.codec === source.audio?.codec && audio.copy));
+  const container = validateContainer();
+  const { video, effectiveCrop, effectiveRect } = validateVideo();
+  const audio = validateAudio();
+  const { targetSizeMB, canCopyTarget } = validateTarget();
   const chosen: Settings['targetBase'] = { video, audio, passthrough: value.passthrough };
   return applyTargetSize(
     {
@@ -353,6 +256,119 @@ export function validateSettings(
     auto,
     source,
   );
+  function validateContainer() {
+    const container =
+      availableVideoCodecs(value.container, caps).length &&
+      (value.container !== 'webm' || (!source.audio && !mix?.added) || caps.audio.opus)
+        ? value.container
+        : fallback.container;
+    return container;
+  }
+  function validateVideo() {
+    const supported = availableVideoCodecs(container, caps);
+    let video: Settings['video'] = null;
+    let effectiveCrop = value.transform?.crop ?? 'original';
+    let effectiveRect: CropRect | null = null;
+    if (source.video && fallback.video) {
+      const requested = value.video ?? fallback.video;
+      const rotate = value.transform?.rotate ?? 0;
+      const rotated = rotatedSize(source.video.displayWidth, source.video.displayHeight, rotate);
+      const requestedCrop = value.transform?.crop ?? 'original';
+      const crop = requestedCrop;
+      effectiveCrop = crop;
+      const rect = normalizeCrop(rotated.width, rotated.height, crop, value.transform?.rect);
+      effectiveRect = rect;
+      const frame = videoFrameSize(source.video, rotate, crop, rect);
+      const codec = supported.includes(requested.codec)
+        ? requested.codec
+        : supported.includes(fallback.video.codec)
+          ? fallback.video.codec
+          : (supported[0] ?? fallback.video.codec);
+      const sourceEdge = Math.max(frame.width, frame.height);
+      const allowedEdges = [sourceEdge, ...auto.sizeSteps.filter((step) => step <= sourceEdge)];
+      const requestedEdge = Math.max(requested.width, requested.height);
+      // Output sides are even, so an odd source edge is requested as its rounded output edge.
+      const edge =
+        allowedEdges.find((allowed) => {
+          const size = outputSize(source.video!, rotate, crop, allowed, rect, fit);
+          return requestedEdge === allowed || requestedEdge === Math.max(size.width, size.height);
+        }) ?? Math.max(fallback.video.width, fallback.video.height);
+      const { width, height } = outputSize(source.video, rotate, crop, edge, rect, fit);
+      const fps =
+        Number.isFinite(requested.fps) && requested.fps > 0
+          ? Math.min(requested.fps, source.video.fps)
+          : fallback.video.fps;
+      const baseline = videoBaseline({ ...requested, codec, width, height, fps }, source);
+      const bitrate = Number.isFinite(requested.bitrate)
+        ? Math.round(
+            Math.min(
+              Math.max(requested.bitrate, baseline * 0.25),
+              baseline * 1.5,
+              source.video.bitrate ?? Infinity,
+            ),
+          )
+        : Math.round(baseline);
+      video = { codec, width, height, fps, bitrate };
+    }
+    return { video, effectiveCrop, effectiveRect };
+  }
+  function validateAudio() {
+    let audio: Settings['audio'] = null;
+    const requestedAudio = value.audio ??
+      fallback.audio ?? {
+        codec: container === 'webm' ? 'opus' : 'aac',
+        bitrate: 160_000,
+        channels: 2,
+        copy: false,
+      };
+    const sourceAudio = !!source.audio?.decodable;
+    const includesAudio = mix
+      ? !!mix.added || (mix.original.include && sourceAudio)
+      : sourceAudio && !!value.audio;
+    if (includesAudio) {
+      const codec =
+        container === 'webm'
+          ? 'opus'
+          : caps.audio[requestedAudio.codec]
+            ? requestedAudio.codec
+            : (fallback.audio?.codec ?? 'aac');
+      const max = mix?.added ? Infinity : (source.audio?.bitrate ?? Infinity);
+      const allowed = [64_000, 96_000, 128_000, 160_000].filter((n) => n <= max);
+      const requested = requestedAudio.bitrate;
+      const bitrate = allowed.includes(requested) ? requested : Math.min(requested, max);
+      const copy =
+        !activeCuts.length &&
+        !hasAudioProcessing(value.audioProcessing) &&
+        !hasAudioMix(mix) &&
+        container === fallback.container &&
+        codec === fallback.audio?.codec &&
+        bitrate === fallback.audio.bitrate &&
+        fallback.audio.copy;
+      audio = {
+        codec,
+        bitrate: Math.max(1, bitrate),
+        channels: mix?.added ? 2 : Math.min(source.audio?.channels ?? 2, 2),
+        copy,
+      };
+    }
+    return audio;
+  }
+  function validateTarget() {
+    const targetSizeMB = validTargetSize(value.targetSizeMB);
+    const canCopyTarget =
+      value.targetRetryScale === undefined &&
+      !!video &&
+      !!source.video &&
+      video.codec === source.video.codec &&
+      video.width === source.video.displayWidth &&
+      video.height === source.video.displayHeight &&
+      video.fps === source.video.fps &&
+      source.containerMime.split(';', 1)[0]?.trim().toLowerCase() === `video/${container}` &&
+      (!audio ||
+        hasAudioProcessing(value.audioProcessing) ||
+        (audio.codec === source.audio?.codec && audio.copy));
+    return { targetSizeMB, canCopyTarget };
+  }
 }
 
 // Trim and the edit sections (audio, colour, style, overlays) count in their own places.

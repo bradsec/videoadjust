@@ -127,24 +127,7 @@ export function createController(
         if (state.kind === 'prepare' && !state.exporting) void loadAddedAudio(action.file);
         return;
       case 'resetAll':
-        if (state.kind === 'prepare' && !state.exporting) {
-          overlayLoader.cancel();
-          addedToken++;
-          addedRead?.abort();
-          const audioAuto = autoAudioExtract(state.source);
-          setState({
-            ...state,
-            settings: { ...state.auto.settings, passthrough: state.auto.alreadyOptimal },
-            audioAuto,
-            audioSettings: audioAuto,
-            gifSettings: state.gifAuto,
-            addedAudio: undefined,
-            addingAudio: undefined,
-            overlayAssets: undefined,
-            notice: undefined,
-          });
-        }
-        return;
+        return resetAll();
       case 'removeAddedAudio':
         if (state.kind === 'prepare' && !state.exporting) {
           addedToken++;
@@ -163,30 +146,7 @@ export function createController(
         }
         return;
       case 'setAudioProcessing':
-        if (state.kind === 'prepare') {
-          supersedePending();
-          const audioProcessing = normalizeAudioProcessing(action.value, state.source.durationSec);
-          setState({
-            ...state,
-            exporting: undefined,
-            notice: unlessMemoryConfirm(state.notice),
-            settings: validateSettings(
-              { ...state.settings, audioProcessing },
-              state.auto,
-              state.caps,
-              state.source,
-            ),
-            audioSettings:
-              state.audioSettings &&
-              validateAudioExtract(
-                { ...state.audioSettings, audioProcessing },
-                state.audioAuto!,
-                audioMixSource(state.source, state.addedAudio),
-                state.caps,
-              ),
-          });
-        }
-        return;
+        return updateAudioProcessing(action);
       case 'pick':
         cancelLoad();
         sourceLoader.pick(action.file);
@@ -207,25 +167,8 @@ export function createController(
       case 'reading':
         setState({ kind: 'drop', reading: action.name });
         return;
-      case 'loaded': {
-        const audioAuto = autoAudioExtract(action.source);
-        const gifAuto = autoGifSettings(action.source);
-        setState({
-          kind: 'prepare',
-          file: action.file,
-          source: action.source,
-          input: action.input,
-          auto: action.auto,
-          caps: action.caps,
-          settings: { ...action.auto.settings, passthrough: action.auto.alreadyOptimal },
-          tool: 'shrink',
-          audioAuto,
-          audioSettings: audioAuto,
-          gifAuto,
-          gifSettings: gifAuto,
-        });
-        return;
-      }
+      case 'loaded':
+        return prepareSource(action);
       case 'setTool':
         if (
           (state.kind === 'prepare' || state.kind === 'result') &&
@@ -237,36 +180,7 @@ export function createController(
         }
         return;
       case 'setTrim':
-        if (state.kind === 'prepare') {
-          supersedePending();
-          const moved = action.value.start !== state.settings.trim.start ? 'start' : 'end';
-          const trim = clampTrim(action.value, state.source.durationSec, moved);
-          const cuts = boundCuts(state.settings.cuts, state.source.durationSec);
-          setState({
-            ...state,
-            notice: unlessMemoryConfirm(state.notice),
-            exporting: undefined,
-            settings: state.settings.targetSizeMB
-              ? validateSettings(
-                  { ...state.settings, trim, cuts, targetRetryScale: undefined },
-                  state.auto,
-                  state.caps,
-                  state.source,
-                )
-              : {
-                  ...state.settings,
-                  trim,
-                  cuts,
-                },
-            audioSettings: state.audioSettings && {
-              ...state.audioSettings,
-              trim,
-              cuts,
-            },
-            gifSettings: state.gifSettings && { ...state.gifSettings, trim, cuts },
-          });
-        }
-        return;
+        return updateTrim(action);
       case 'setCuts':
         if (state.kind === 'prepare') {
           supersedePending();
@@ -274,87 +188,15 @@ export function createController(
         }
         return;
       case 'setAudioSettings':
-        if (state.kind === 'prepare' && state.audioAuto) {
-          supersedePending();
-          const value = validateAudioExtract(
-            { ...action.value, trim: state.settings.trim, cuts: state.settings.cuts },
-            state.audioAuto,
-            audioMixSource(state.source, state.addedAudio),
-            state.caps,
-          );
-          setState({
-            ...state,
-            notice: unlessMemoryConfirm(state.notice),
-            exporting: undefined,
-            audioSettings: value,
-          });
-        }
-        return;
+        return updateAudioSettings(action);
       case 'setGifSettings':
-        if (state.kind === 'prepare' && state.gifAuto) {
-          supersedePending();
-          setState({
-            ...state,
-            notice: unlessMemoryConfirm(state.notice),
-            exporting: undefined,
-            gifSettings: validateGifSettings(
-              { ...action.value, trim: state.settings.trim, cuts: state.settings.cuts },
-              state.gifAuto,
-              state.source,
-              state.settings.transform,
-            ),
-          });
-        }
-        return;
+        return updateGifSettings(action);
       case 'setOverlayImage':
         if (state.kind === 'prepare' && !state.exporting)
           void overlayLoader.loadOverlayImage(action.file);
         return;
       case 'setSettings':
-        if (state.kind === 'prepare') {
-          supersedePending();
-          const settings = validateSettings(
-            resolveRequest(
-              state.settings,
-              {
-                ...action.value,
-                trim: state.settings.trim,
-                cuts: state.settings.cuts,
-                // A retry ratio measured against one target does not carry over to another.
-                targetRetryScale:
-                  action.value.targetSizeMB === state.settings.targetSizeMB
-                    ? action.value.targetRetryScale
-                    : undefined,
-                passthrough:
-                  action.value.passthrough ||
-                  (!!action.value.targetSizeMB &&
-                    !state.settings.targetSizeMB &&
-                    !state.auto.alreadyOptimal),
-              },
-              state.caps,
-              state.source,
-            ),
-            state.auto,
-            state.caps,
-            state.source,
-          );
-          setState({
-            ...state,
-            notice: unlessMemoryConfirm(state.notice),
-            exporting: undefined,
-            settings,
-            gifSettings:
-              state.gifSettings && state.gifAuto
-                ? validateGifSettings(
-                    state.gifSettings,
-                    state.gifAuto,
-                    state.source,
-                    settings.transform,
-                  )
-                : state.gifSettings,
-          });
-        }
-        return;
+        return updateSettings(action);
       case 'export':
         if (
           state.kind === 'prepare' &&
@@ -380,36 +222,7 @@ export function createController(
         }
         return;
       case 'smaller':
-        if (state.kind === 'result') {
-          const targetRetry =
-            state.tool === 'shrink' && state.settings.targetSizeMB && state.settings.video;
-          const next = targetRetry
-            ? {
-                loaded: {
-                  ...state,
-                  settings: validateSettings(
-                    retryTargetSize(state.settings, state.output.sizeBytes),
-                    state.auto,
-                    state.caps,
-                    state.source,
-                  ),
-                },
-                note: 'The video bitrate is lower. Export again to try the target size.',
-              }
-            : smallerFor(state);
-          toPrepare(
-            next ? next.loaded : state,
-            next
-              ? { tone: 'info', title: 'Settings changed to make it smaller', message: next.note }
-              : {
-                  tone: 'info',
-                  title: 'This is as small as these settings go',
-                  message:
-                    'Size and quality are already at their lowest. Trim the video shorter to make it smaller.',
-                },
-          );
-        }
-        return;
+        return retrySmaller();
       case 'resultSaved':
         if (state.kind === 'result') setState({ ...state, saved: true });
         return;
@@ -423,6 +236,208 @@ export function createController(
     }
   }
 
+  function resetAll(): void {
+    if (state.kind === 'prepare' && !state.exporting) {
+      overlayLoader.cancel();
+      addedToken++;
+      addedRead?.abort();
+      const audioAuto = autoAudioExtract(state.source);
+      setState({
+        ...state,
+        settings: { ...state.auto.settings, passthrough: state.auto.alreadyOptimal },
+        audioAuto,
+        audioSettings: audioAuto,
+        gifSettings: state.gifAuto,
+        addedAudio: undefined,
+        addingAudio: undefined,
+        overlayAssets: undefined,
+        notice: undefined,
+      });
+    }
+  }
+  function updateAudioProcessing(action: Extract<AppAction, { type: 'setAudioProcessing' }>): void {
+    if (state.kind === 'prepare') {
+      supersedePending();
+      const audioProcessing = normalizeAudioProcessing(action.value, state.source.durationSec);
+      setState({
+        ...state,
+        exporting: undefined,
+        notice: unlessMemoryConfirm(state.notice),
+        settings: validateSettings(
+          { ...state.settings, audioProcessing },
+          state.auto,
+          state.caps,
+          state.source,
+        ),
+        audioSettings:
+          state.audioSettings &&
+          validateAudioExtract(
+            { ...state.audioSettings, audioProcessing },
+            state.audioAuto!,
+            audioMixSource(state.source, state.addedAudio),
+            state.caps,
+          ),
+      });
+    }
+  }
+  function prepareSource(action: Extract<AppAction, { type: 'loaded' }>): void {
+    const audioAuto = autoAudioExtract(action.source);
+    const gifAuto = autoGifSettings(action.source);
+    setState({
+      kind: 'prepare',
+      file: action.file,
+      source: action.source,
+      input: action.input,
+      auto: action.auto,
+      caps: action.caps,
+      settings: { ...action.auto.settings, passthrough: action.auto.alreadyOptimal },
+      tool: 'shrink',
+      audioAuto,
+      audioSettings: audioAuto,
+      gifAuto,
+      gifSettings: gifAuto,
+    });
+  }
+  function updateTrim(action: Extract<AppAction, { type: 'setTrim' }>): void {
+    if (state.kind === 'prepare') {
+      supersedePending();
+      const moved = action.value.start !== state.settings.trim.start ? 'start' : 'end';
+      const trim = clampTrim(action.value, state.source.durationSec, moved);
+      const cuts = boundCuts(state.settings.cuts, state.source.durationSec);
+      setState({
+        ...state,
+        notice: unlessMemoryConfirm(state.notice),
+        exporting: undefined,
+        settings: state.settings.targetSizeMB
+          ? validateSettings(
+              { ...state.settings, trim, cuts, targetRetryScale: undefined },
+              state.auto,
+              state.caps,
+              state.source,
+            )
+          : {
+              ...state.settings,
+              trim,
+              cuts,
+            },
+        audioSettings: state.audioSettings && {
+          ...state.audioSettings,
+          trim,
+          cuts,
+        },
+        gifSettings: state.gifSettings && { ...state.gifSettings, trim, cuts },
+      });
+    }
+  }
+  function updateAudioSettings(action: Extract<AppAction, { type: 'setAudioSettings' }>): void {
+    if (state.kind === 'prepare' && state.audioAuto) {
+      supersedePending();
+      const value = validateAudioExtract(
+        { ...action.value, trim: state.settings.trim, cuts: state.settings.cuts },
+        state.audioAuto,
+        audioMixSource(state.source, state.addedAudio),
+        state.caps,
+      );
+      setState({
+        ...state,
+        notice: unlessMemoryConfirm(state.notice),
+        exporting: undefined,
+        audioSettings: value,
+      });
+    }
+  }
+  function updateGifSettings(action: Extract<AppAction, { type: 'setGifSettings' }>): void {
+    if (state.kind === 'prepare' && state.gifAuto) {
+      supersedePending();
+      setState({
+        ...state,
+        notice: unlessMemoryConfirm(state.notice),
+        exporting: undefined,
+        gifSettings: validateGifSettings(
+          { ...action.value, trim: state.settings.trim, cuts: state.settings.cuts },
+          state.gifAuto,
+          state.source,
+          state.settings.transform,
+        ),
+      });
+    }
+  }
+  function updateSettings(action: Extract<AppAction, { type: 'setSettings' }>): void {
+    if (state.kind === 'prepare') {
+      supersedePending();
+      const settings = validateSettings(
+        resolveRequest(
+          state.settings,
+          {
+            ...action.value,
+            trim: state.settings.trim,
+            cuts: state.settings.cuts,
+            // A retry ratio measured against one target does not carry over to another.
+            targetRetryScale:
+              action.value.targetSizeMB === state.settings.targetSizeMB
+                ? action.value.targetRetryScale
+                : undefined,
+            passthrough:
+              action.value.passthrough ||
+              (!!action.value.targetSizeMB &&
+                !state.settings.targetSizeMB &&
+                !state.auto.alreadyOptimal),
+          },
+          state.caps,
+          state.source,
+        ),
+        state.auto,
+        state.caps,
+        state.source,
+      );
+      setState({
+        ...state,
+        notice: unlessMemoryConfirm(state.notice),
+        exporting: undefined,
+        settings,
+        gifSettings:
+          state.gifSettings && state.gifAuto
+            ? validateGifSettings(
+                state.gifSettings,
+                state.gifAuto,
+                state.source,
+                settings.transform,
+              )
+            : state.gifSettings,
+      });
+    }
+  }
+  function retrySmaller(): void {
+    if (state.kind === 'result') {
+      const targetRetry =
+        state.tool === 'shrink' && state.settings.targetSizeMB && state.settings.video;
+      const next = targetRetry
+        ? {
+            loaded: {
+              ...state,
+              settings: validateSettings(
+                retryTargetSize(state.settings, state.output.sizeBytes),
+                state.auto,
+                state.caps,
+                state.source,
+              ),
+            },
+            note: 'The video bitrate is lower. Export again to try the target size.',
+          }
+        : smallerFor(state);
+      toPrepare(
+        next ? next.loaded : state,
+        next
+          ? { tone: 'info', title: 'Settings changed to make it smaller', message: next.note }
+          : {
+              tone: 'info',
+              title: 'This is as small as these settings go',
+              message:
+                'Size and quality are already at their lowest. Trim the video shorter to make it smaller.',
+            },
+      );
+    }
+  }
   function applyMix(
     from: Extract<AppState, { kind: 'prepare' }>,
     mix: AudioMix,

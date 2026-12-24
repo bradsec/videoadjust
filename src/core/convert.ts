@@ -161,28 +161,7 @@ export function shrinkJob(
   const ranges = cuts.length ? keptRanges(s.trim, cuts) : [];
   const cutFade = normalizeCutFade(s.cutFade);
   const fadeAt = createJoinFade(s.trim, cuts, cutFade);
-  const keepsAudio = !!a && mixHasAudio(s.mix, source?.audio?.decodable ?? true);
-  const mixed =
-    keepsAudio && (hasAudioMix(s.mix) || !!added || cuts.length > 0)
-      ? mixedAudioJob(
-          { codec: a!.codec, quality: quality(a!.bitrate) },
-          a!.channels,
-          s.trim,
-          s.mix,
-          s.audioProcessing,
-          added,
-          cuts,
-          cutFade,
-        )
-      : undefined;
-  const audioProcessor =
-    keepsAudio && !mixed && a && hasAudioProcessing(s.audioProcessing)
-      ? processedAudioOptions(s.audioProcessing!, s.trim, a.channels, {
-          codec: a.codec,
-          quality: quality(a.bitrate),
-          numberOfChannels: a.channels,
-        })
-      : undefined;
+  const { keepsAudio, mixed, audioProcessor } = prepareAudio();
   const transform = s.transform;
   const rotated = source?.video
     ? rotatedSize(source.video.displayWidth, source.video.displayHeight, transform?.rotate ?? 0)
@@ -231,6 +210,88 @@ export function shrinkJob(
   let fittedCanvas: OffscreenCanvas | undefined;
   const compositor = createCompositor(s.style, 'Video Style disabled during export:');
   let layer: Promise<OffscreenCanvas | null> | undefined;
+  function prepareAudio() {
+    const keepsAudio = !!a && mixHasAudio(s.mix, source?.audio?.decodable ?? true);
+    const mixed =
+      keepsAudio && (hasAudioMix(s.mix) || !!added || cuts.length > 0)
+        ? mixedAudioJob(
+            { codec: a!.codec, quality: quality(a!.bitrate) },
+            a!.channels,
+            s.trim,
+            s.mix,
+            s.audioProcessing,
+            added,
+            cuts,
+            cutFade,
+          )
+        : undefined;
+    const audioProcessor =
+      keepsAudio && !mixed && a && hasAudioProcessing(s.audioProcessing)
+        ? processedAudioOptions(s.audioProcessing!, s.trim, a.channels, {
+            codec: a.codec,
+            quality: quality(a.bitrate),
+            numberOfChannels: a.channels,
+          })
+        : undefined;
+    return { keepsAudio, mixed, audioProcessor };
+  }
+  async function processFrame(sample: VideoSample) {
+    if (!v) return null;
+
+    const frameTime = sample.timestamp + s.trim.start;
+    const timing = cuts.length
+      ? cutVideoFrameTiming(
+          frameTime,
+          sample.duration,
+          ranges,
+          frameRate === undefined || !source?.video
+            ? sample.duration
+            : Math.min(sample.duration, 1 / source.video.fps),
+        )
+      : null;
+    if (cuts.length && !timing) return null;
+    // A frame that starts inside a cut is first seen at the join.
+    const sourceTime = timing
+      ? (outputToSource(timing.timestamp, s.trim, cuts) ?? frameTime)
+      : frameTime;
+    const level = timing ? levelAt(timing) : 1;
+    if (!decorated && level === 1) {
+      // Mediabunny closes the input sample itself, so retime it in place.
+      sample.setTimestamp(timing!.timestamp);
+      sample.setDuration(timing!.duration);
+      return sample;
+    }
+    const overlayLayer = overlay
+      ? await (layer ??= renderOverlayLayer(v.width, v.height, overlay, assets))
+      : null;
+    canvas ??= new OffscreenCanvas(fit?.content.width ?? v.width, fit?.content.height ?? v.height);
+    const context = canvas.getContext('2d');
+    if (!context) throw new Error('Canvas is unavailable for overlay export.');
+    context.clearRect(0, 0, canvas.width, canvas.height);
+    sample.draw(context, 0, 0, canvas.width, canvas.height);
+    const target = await compositor.draw(context, {
+      canvas,
+      time: sourceTime,
+      width: canvas.width,
+      height: canvas.height,
+      level,
+      overlay: overlayLayer,
+      captions: captionLayerAt,
+      fit: fit
+        ? {
+            geometry: fit,
+            settings: s.fit!,
+            target: () => {
+              fittedCanvas ??= new OffscreenCanvas(v.width, v.height);
+              const fittedContext = fittedCanvas.getContext('2d');
+              if (!fittedContext) throw new Error('Canvas is unavailable for Fit export.');
+              return fittedContext;
+            },
+          }
+        : undefined,
+    });
+    return timing ? new VideoSample(target.canvas, timing) : target.canvas;
+  }
   const title = s.metadata?.title.trim();
   const options: ConversionJob['options'] = {
     trim: { start: s.trim.start, end: s.trim.end },
@@ -261,65 +322,7 @@ export function shrinkJob(
                   ...(decorated ? { processedWidth: v.width, processedHeight: v.height } : {}),
                   // Samples arrive rotated, flipped, cropped and resized, so overlays land in
                   // output space. sample.draw reads the whole frame, which WebKit handles.
-                  process: async (sample: VideoSample) => {
-                    const frameTime = sample.timestamp + s.trim.start;
-                    const timing = cuts.length
-                      ? cutVideoFrameTiming(
-                          frameTime,
-                          sample.duration,
-                          ranges,
-                          frameRate === undefined || !source?.video
-                            ? sample.duration
-                            : Math.min(sample.duration, 1 / source.video.fps),
-                        )
-                      : null;
-                    if (cuts.length && !timing) return null;
-                    // A frame that starts inside a cut is first seen at the join.
-                    const sourceTime = timing
-                      ? (outputToSource(timing.timestamp, s.trim, cuts) ?? frameTime)
-                      : frameTime;
-                    const level = timing ? levelAt(timing) : 1;
-                    if (!decorated && level === 1) {
-                      // Mediabunny closes the input sample itself, so retime it in place.
-                      sample.setTimestamp(timing!.timestamp);
-                      sample.setDuration(timing!.duration);
-                      return sample;
-                    }
-                    const overlayLayer = overlay
-                      ? await (layer ??= renderOverlayLayer(v.width, v.height, overlay, assets))
-                      : null;
-                    canvas ??= new OffscreenCanvas(
-                      fit?.content.width ?? v.width,
-                      fit?.content.height ?? v.height,
-                    );
-                    const context = canvas.getContext('2d');
-                    if (!context) throw new Error('Canvas is unavailable for overlay export.');
-                    context.clearRect(0, 0, canvas.width, canvas.height);
-                    sample.draw(context, 0, 0, canvas.width, canvas.height);
-                    const target = await compositor.draw(context, {
-                      canvas,
-                      time: sourceTime,
-                      width: canvas.width,
-                      height: canvas.height,
-                      level,
-                      overlay: overlayLayer,
-                      captions: captionLayerAt,
-                      fit: fit
-                        ? {
-                            geometry: fit,
-                            settings: s.fit!,
-                            target: () => {
-                              fittedCanvas ??= new OffscreenCanvas(v.width, v.height);
-                              const fittedContext = fittedCanvas.getContext('2d');
-                              if (!fittedContext)
-                                throw new Error('Canvas is unavailable for Fit export.');
-                              return fittedContext;
-                            },
-                          }
-                        : undefined,
-                    });
-                    return timing ? new VideoSample(target.canvas, timing) : target.canvas;
-                  },
+                  process: processFrame,
                 }
               : {}),
             ...(s.keyFrameInterval ? { keyFrameInterval: s.keyFrameInterval } : {}),
@@ -329,7 +332,7 @@ export function shrinkJob(
           }
       : { discard: true },
     audio:
-      !keepsAudio || mixed
+      !a || !keepsAudio || mixed
         ? { discard: true }
         : audioProcessor
           ? audioProcessor.audio
