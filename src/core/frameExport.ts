@@ -1,8 +1,8 @@
 import { createJoinFade, normalizeCutFade, sourceToOutput } from './cuts';
 import { createCaptionRenderer, hasCaptions, normalizeCaptions } from './captions';
 import { renderOverlayLayer, type OverlayAssets } from './overlays';
-import { fitGeometry, paintFit } from './fit';
-import { createStyleRenderer, hasStyleEffects } from './style';
+import { fitGeometry } from './fit';
+import { createCompositor } from './compositor';
 import type { Settings } from './types';
 import { normalizeCrop, rotatedSize } from './videoGeometry';
 
@@ -101,37 +101,29 @@ export async function exportCurrentFrame(
     { width: content.width, height: content.height },
     settings.transform,
   );
-  let renderer: ReturnType<typeof createStyleRenderer> | undefined;
+  const compositor = createCompositor(settings.style);
   try {
-    if (hasStyleEffects(settings.style) && settings.style) {
-      const styled = new OffscreenCanvas(content.width, content.height);
-      renderer = createStyleRenderer(styled);
-      renderer.draw(content, content.width, content.height, settings.timestamp, settings.style);
-      contentContext.drawImage(styled, 0, 0);
-    }
-    if (fit) paintFit(context, content, fit, settings.fit!);
     const { trim, cuts, timestamp } = settings;
     const fade = normalizeCutFade(settings.cutFade);
+    let level = 1;
     if (trim && fade && cuts?.length) {
       const time = sourceToOutput(timestamp, trim, cuts);
-      const level = time === null ? 1 : createJoinFade(trim, cuts, fade)(time);
-      if (level < 1) {
-        context.fillStyle = `rgba(0, 0, 0, ${1 - level})`;
-        context.fillRect(0, 0, width, height);
-      }
+      level = time === null ? 1 : createJoinFade(trim, cuts, fade)(time);
     }
-    const layer = await renderOverlayLayer(width, height, settings.overlays, assets);
-    if (layer) context.drawImage(layer, 0, 0);
-    const captionLayer = hasCaptions(settings.captions)
-      ? await createCaptionRenderer(
-          width,
-          height,
-          normalizeCaptions(settings.captions),
-        )(settings.timestamp)
-      : null;
-    if (captionLayer) context.drawImage(captionLayer, 0, 0);
+    await compositor.draw(contentContext, {
+      canvas: content,
+      time: timestamp,
+      width: content.width,
+      height: content.height,
+      level,
+      fit: fit ? { geometry: fit, settings: settings.fit!, target: () => context } : undefined,
+      overlay: () => renderOverlayLayer(width, height, settings.overlays, assets),
+      captions: hasCaptions(settings.captions)
+        ? createCaptionRenderer(width, height, normalizeCaptions(settings.captions))
+        : undefined,
+    });
     return await canvas.convertToBlob({ type: mime, quality: 0.92 });
   } finally {
-    renderer?.destroy();
+    compositor.destroy();
   }
 }

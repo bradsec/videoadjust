@@ -10,9 +10,9 @@ import {
   sourceToOutput,
   type Cut,
 } from './cuts';
-import { fitGeometry, paintFit, type FitSettings } from './fit';
+import { fitGeometry, type FitSettings } from './fit';
 import { renderOverlayLayer, type OverlayAssets } from './overlays';
-import { createStyleRenderer, hasStyleEffects } from './style';
+import { createCompositor } from './compositor';
 import type { Settings, SourceInfo, Rotation, CropRect } from './types';
 import { normalizeCrop, rotatedSize } from './videoGeometry';
 
@@ -305,9 +305,7 @@ export async function exportGif({
     : null;
   const fittedCanvas = fitted ? new OffscreenCanvas(width, height) : null;
   const fittedContext = fittedCanvas?.getContext('2d');
-  let styleCanvas: OffscreenCanvas | undefined;
-  let styleRenderer: ReturnType<typeof createStyleRenderer> | undefined;
-  let styleUnavailable = false;
+  const compositor = createCompositor(style, 'Video Style disabled during GIF export:');
   if ((geometry && !target) || (fitted && !fittedContext))
     throw new Error('Canvas is unavailable for GIF export.');
   const sink = new CanvasSink(track, {
@@ -389,27 +387,20 @@ export async function exportGif({
       const context = (target ?? frame.canvas.getContext('2d')) as
         CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D | null;
       if (!context) throw new Error('Canvas is unavailable for GIF export.');
-      if (hasStyleEffects(style) && style && !styleUnavailable) {
-        try {
-          styleCanvas ??= new OffscreenCanvas(contentWidth, contentHeight);
-          styleRenderer ??= createStyleRenderer(styleCanvas);
-          styleRenderer.draw(context.canvas, contentWidth, contentHeight, timestamps[i], style);
-          context.drawImage(styleCanvas, 0, 0);
-        } catch (error) {
-          styleUnavailable = true;
-          console.warn('Video Style disabled during GIF export:', error);
-        }
-      }
-      if (fitted && fittedContext) paintFit(fittedContext, context.canvas, fitted, fit!);
-      const outputContext = fittedContext ?? context;
-      const level = fadeAt(sourceToOutput(timestamps[i]!, settings.trim, settings.cuts) ?? 0);
-      if (level < 1) {
-        outputContext.fillStyle = `rgba(0, 0, 0, ${1 - level})`;
-        outputContext.fillRect(0, 0, width, height);
-      }
-      if (overlayLayer) outputContext.drawImage(overlayLayer, 0, 0);
-      const captionLayer = await captionLayerAt?.(timestamps[i]!);
-      if (captionLayer) outputContext.drawImage(captionLayer, 0, 0);
+      const time = timestamps[i]!;
+      const outputContext = await compositor.draw(context, {
+        canvas: context.canvas,
+        time,
+        width: contentWidth,
+        height: contentHeight,
+        level: fadeAt(sourceToOutput(time, settings.trim, settings.cuts) ?? 0),
+        overlay: overlayLayer,
+        captions: captionLayerAt,
+        fit:
+          fitted && fittedContext
+            ? { geometry: fitted, settings: fit!, target: () => fittedContext }
+            : undefined,
+      });
       // Copy pixels before the iterator can reuse its pooled canvas.
       const rgba = outputContext.getImageData(0, 0, width, height).data;
       await send(
@@ -430,9 +421,9 @@ export async function exportGif({
     }
     const bytes = await send({ type: 'finish' });
     if (!bytes) throw new Error('GIF encoder returned no bytes.');
-    return { bytes, styleDropped: styleUnavailable };
+    return { bytes, styleDropped: compositor.styleDropped };
   } finally {
-    styleRenderer?.destroy();
+    compositor.destroy();
     await frames.return();
     worker.terminate();
     worker.removeEventListener('error', onError);

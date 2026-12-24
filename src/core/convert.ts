@@ -36,9 +36,10 @@ import {
 } from './audioMix';
 import { registerFrameCrop } from './frameCrop';
 import { createCaptionRenderer, hasCaptions, normalizeCaptions } from './captions';
-import { fitGeometry, paintFit } from './fit';
+import { fitGeometry } from './fit';
 import { hasOverlays, renderOverlayLayer, type OverlayAssets } from './overlays';
-import { createStyleRenderer, hasStyleEffects } from './style';
+import { createCompositor } from './compositor';
+import { hasStyleEffects } from './style';
 import type { SinkPlan } from './sink';
 import type { Container, Settings, SourceInfo } from './types';
 import { normalizeCrop, rotatedSize } from './videoGeometry';
@@ -228,9 +229,7 @@ export function shrinkJob(
       : fadeAt(timestamp);
   let canvas: OffscreenCanvas | undefined;
   let fittedCanvas: OffscreenCanvas | undefined;
-  let styleCanvas: OffscreenCanvas | undefined;
-  let styleRenderer: ReturnType<typeof createStyleRenderer> | undefined;
-  let styleUnavailable = false;
+  const compositor = createCompositor(s.style, 'Video Style disabled during export:');
   let layer: Promise<OffscreenCanvas | null> | undefined;
   const title = s.metadata?.title.trim();
   const options: ConversionJob['options'] = {
@@ -297,39 +296,28 @@ export function shrinkJob(
                     if (!context) throw new Error('Canvas is unavailable for overlay export.');
                     context.clearRect(0, 0, canvas.width, canvas.height);
                     sample.draw(context, 0, 0, canvas.width, canvas.height);
-                    if (styled && s.style && !styleUnavailable) {
-                      try {
-                        styleCanvas ??= new OffscreenCanvas(canvas.width, canvas.height);
-                        styleRenderer ??= createStyleRenderer(styleCanvas);
-                        styleRenderer.draw(
-                          canvas,
-                          canvas.width,
-                          canvas.height,
-                          sourceTime,
-                          s.style,
-                        );
-                        context.drawImage(styleCanvas, 0, 0);
-                      } catch (error) {
-                        styleUnavailable = true;
-                        console.warn('Video Style disabled during export:', error);
-                      }
-                    }
-                    let target = context;
-                    if (fit) {
-                      fittedCanvas ??= new OffscreenCanvas(v.width, v.height);
-                      const fittedContext = fittedCanvas.getContext('2d');
-                      if (!fittedContext) throw new Error('Canvas is unavailable for Fit export.');
-                      paintFit(fittedContext, canvas, fit, s.fit!);
-                      target = fittedContext;
-                    }
-                    // Fade the picture through black at cuts; overlays and captions stay on top.
-                    if (level < 1) {
-                      target.fillStyle = `rgba(0, 0, 0, ${1 - level})`;
-                      target.fillRect(0, 0, target.canvas.width, target.canvas.height);
-                    }
-                    if (overlayLayer) target.drawImage(overlayLayer, 0, 0);
-                    const captionLayer = await captionLayerAt?.(sourceTime);
-                    if (captionLayer) target.drawImage(captionLayer, 0, 0);
+                    const target = await compositor.draw(context, {
+                      canvas,
+                      time: sourceTime,
+                      width: canvas.width,
+                      height: canvas.height,
+                      level,
+                      overlay: overlayLayer,
+                      captions: captionLayerAt,
+                      fit: fit
+                        ? {
+                            geometry: fit,
+                            settings: s.fit!,
+                            target: () => {
+                              fittedCanvas ??= new OffscreenCanvas(v.width, v.height);
+                              const fittedContext = fittedCanvas.getContext('2d');
+                              if (!fittedContext)
+                                throw new Error('Canvas is unavailable for Fit export.');
+                              return fittedContext;
+                            },
+                          }
+                        : undefined,
+                    });
                     return timing ? new VideoSample(target.canvas, timing) : target.canvas;
                   },
                 }
@@ -359,9 +347,9 @@ export function shrinkJob(
     ...(audioProcessor ? { prepare: audioProcessor.prepare } : {}),
     ...mixed,
     get styleDropped() {
-      return styleUnavailable;
+      return compositor.styleDropped;
     },
-    ...(styled ? { cleanup: () => styleRenderer?.destroy() } : {}),
+    ...(styled ? { cleanup: () => compositor.destroy() } : {}),
   };
 }
 
