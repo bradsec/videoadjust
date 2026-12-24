@@ -321,7 +321,7 @@ test('added track plays from one scheduled buffer without restarts', async ({ pa
   const entries = await log();
   let unexplained = 0;
   for (let i = 1; i < starts.length; i++) {
-    const [prev, next] = [starts[i - 1], starts[i]];
+    const [prev, next] = [starts[i - 1]!, starts[i]!];
     const resynced = entries.some(
       (entry) => entry.kind === 'resync' && entry.wall >= prev.wall && entry.wall <= next.wall,
     );

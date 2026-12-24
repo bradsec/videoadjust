@@ -5,9 +5,9 @@ const fixture = new URL('../tests/fixtures/crop-bands.mp4', import.meta.url).pat
 
 async function rgbGrids(page: Page, first: Buffer, second: Buffer): Promise<number[][]> {
   return page.evaluate(
-    async ([a, b]) => {
+    async (images) => {
       const grids = await Promise.all(
-        [a, b].map(async (b64) => {
+        images.map(async (b64) => {
           const bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
           const bitmap = await createImageBitmap(new Blob([bytes], { type: 'image/png' }));
           const canvas = new OffscreenCanvas(12, 12);
@@ -17,7 +17,7 @@ async function rgbGrids(page: Page, first: Buffer, second: Buffer): Promise<numb
           const pixels = context.getImageData(0, 0, 12, 12).data;
           return Array.from(
             { length: 3 * 144 },
-            (_, i) => pixels[(i % 144) * 4 + Math.floor(i / 144)],
+            (_, i) => pixels[(i % 144) * 4 + Math.floor(i / 144)]!,
           );
         }),
       );
@@ -83,6 +83,7 @@ test('canvas preview keeps CSS video framing through rotation, mirroring, crop a
       original.readUInt32BE(20),
     ]);
     const [x, y] = await rgbGrids(page, processed, original);
+    if (!x || !y || x.length !== y.length) throw new Error('Expected two matching RGB grids');
     if (crop) {
       for (const grid of [x, y]) {
         for (let channel = 0; channel < 3; channel++) {
@@ -97,8 +98,8 @@ test('canvas preview keeps CSS video framing through rotation, mirroring, crop a
       let xVariance = 0;
       let yVariance = 0;
       for (let i = 0; i < x.length; i++) {
-        const dx = x[i] - xMean;
-        const dy = y[i] - yMean;
+        const dx = x[i]! - xMean;
+        const dy = y[i]! - yMean;
         covariance += dx * dy;
         xVariance += dx * dx;
         yVariance += dy * dy;

@@ -10,7 +10,8 @@ test(
       new URL('../tests/fixtures/land-aac-only.m4a', import.meta.url).pathname,
     );
     const result = await page.evaluate(async () => {
-      const file = (document.getElementById('file') as HTMLInputElement).files![0];
+      const file = (document.getElementById('file') as HTMLInputElement).files?.[0];
+      if (!file) throw new Error('Missing AAC fixture');
       return window.vrHarness.extractAudio(
         file,
         { format: 'm4a', trim: { start: 0, end: 3 }, bitrate: 128_000, channels: 2, copy: false },

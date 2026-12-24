@@ -2,6 +2,12 @@
 
 Newest releases appear first. Version numbers match `package.json`.
 
+## [0.31.4] - 2026-12-24
+
+### Changed
+
+- Cleaned up export and settings code without changing behaviour.
+
 ## [0.31.3] - 2026-12-24
 
 ### Fixed

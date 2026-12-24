@@ -36,7 +36,9 @@ test(
     const boxes = await Promise.all(
       [play, scrubber, time, original, stage].map((item) => item.boundingBox()),
     );
-    const [playBox, scrubberBox, timeBox, originalBox, stageBox] = boxes.map((box) => box!);
+    const [playBox, scrubberBox, timeBox, originalBox, stageBox] = boxes;
+    if (!playBox || !scrubberBox || !timeBox || !originalBox || !stageBox)
+      throw new Error('Missing preview control bounds');
     const centre = (box: typeof playBox) => box.y + box.height / 2;
     expect(playBox.width).toBeGreaterThanOrEqual(44);
     expect(playBox.height).toBeGreaterThanOrEqual(44);

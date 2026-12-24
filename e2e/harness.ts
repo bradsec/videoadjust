@@ -89,7 +89,7 @@ async function sampleVideoPixels(
       const x = Math.floor(canvas.width * fractionX);
       const y = Math.floor(canvas.height * fractionY);
       const pixel = context.getImageData(x, y, 1, 1).data;
-      return [pixel[0], pixel[1], pixel[2]];
+      return [pixel[0]!, pixel[1]!, pixel[2]!];
     });
   } finally {
     input.dispose();
@@ -103,7 +103,7 @@ function inspectGif(bytes: Uint8Array): { width: number; height: number; frames:
   const width = view.getUint16(6, true);
   const height = view.getUint16(8, true);
   let offset = 13;
-  const screen = bytes[10];
+  const screen = view.getUint8(10);
   if (screen & 0x80) offset += 3 * 2 ** ((screen & 7) + 1);
   let frames = 0;
   while (offset < bytes.length) {
@@ -113,7 +113,7 @@ function inspectGif(bytes: Uint8Array): { width: number; height: number; frames:
       offset++; // Extension label.
     } else if (block === 0x2c) {
       frames++;
-      const packed = bytes[offset + 8];
+      const packed = view.getUint8(offset + 8);
       offset += 9;
       if (packed & 0x80) offset += 3 * 2 ** ((packed & 7) + 1);
       offset++; // LZW minimum code size.
@@ -121,7 +121,7 @@ function inspectGif(bytes: Uint8Array): { width: number; height: number; frames:
       throw new Error(`Unexpected GIF block ${block}`);
     }
     while (offset < bytes.length) {
-      const length = bytes[offset++];
+      const length = bytes[offset++]!;
       if (length === 0) break;
       offset += length;
     }
@@ -151,7 +151,7 @@ async function sampleGifPixels(
         1,
         1,
       ).data;
-      return [pixel[0], pixel[1], pixel[2]];
+      return [pixel[0]!, pixel[1]!, pixel[2]!];
     });
   } finally {
     URL.revokeObjectURL(url);
@@ -473,7 +473,7 @@ const harness = {
           const row = context.getImageData(0, 2, canvas.width, 1).data;
           let counter = 0;
           for (let bit = 0; bit < bits; bit++)
-            if (row[(bit * 8 + 4) * 4] > 128) counter += 2 ** bit;
+            if (row[(bit * 8 + 4) * 4]! > 128) counter += 2 ** bit;
           counters.push(counter);
         }
         return { ok: true, counters };

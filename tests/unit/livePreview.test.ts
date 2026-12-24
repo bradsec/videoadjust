@@ -11,7 +11,12 @@ function project(geometry: Geometry, x: number, y: number) {
   const match = geometry.transform.match(
     /^translate\(([-\d.]+)px, ([-\d.]+)px\) scaleX\((-?1)\) rotate\((\d+)deg\) translate\(-50%, -50%\)$/,
   )!;
-  const [, tx, ty, flip, rotate] = match.map(Number);
+  const [tx, ty, flip, rotate] = [
+    Number(match[1]),
+    Number(match[2]),
+    Number(match[3]),
+    Number(match[4]),
+  ] as const;
   const dx = (x / source.width - 0.5) * geometry.videoWidth;
   const dy = (y / source.height - 0.5) * geometry.videoHeight;
   const angle = (rotate * Math.PI) / 180;
@@ -30,12 +35,14 @@ describe('live preview geometry', () => {
           { rotate, flip, crop: 'original' },
           container,
         )!;
-        const [width, height, x, y]: number[] = {
-          0: [640, 360, 0, 0],
-          90: [360, 640, 360, 0],
-          180: [640, 360, 640, 360],
-          270: [360, 640, 0, 640],
-        }[rotate];
+        const [width, height, x, y] = (
+          {
+            0: [640, 360, 0, 0],
+            90: [360, 640, 360, 0],
+            180: [640, 360, 640, 360],
+            270: [360, 640, 0, 640],
+          } as const
+        )[rotate];
         expect(geometry.width).toBe(width);
         expect(geometry.height).toBe(height);
         expect(geometry.left).toBe((640 - width) / 2);

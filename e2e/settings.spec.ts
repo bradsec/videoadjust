@@ -278,7 +278,7 @@ test('target size controls quality and validates custom decimal MB', async ({ pa
   const size = estimate.match(/([\d.]+) (B|kB|MB|GB)/);
   expect(size).not.toBeNull();
   const units: Record<string, number> = { B: 1, kB: 1000, MB: 1_000_000, GB: 1_000_000_000 };
-  expect(Number(size![1]) * units[size![2]]).toBeLessThanOrEqual(25_000_000);
+  expect(Number(size![1]) * units[size![2]!]!).toBeLessThanOrEqual(25_000_000);
   await target.selectOption('custom');
   const custom = card.getByLabel('Custom target (MB)');
   for (const invalid of ['', '0', '0.049', '4097']) {

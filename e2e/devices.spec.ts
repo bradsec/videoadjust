@@ -52,7 +52,9 @@ test(
       .poll(() => shown.first().evaluate((v) => (v as HTMLVideoElement).readyState))
       .toBeGreaterThan(0);
     const dims = await videos.evaluateAll((all) =>
-      all.map((v) => [(v as HTMLVideoElement).videoWidth, (v as HTMLVideoElement).videoHeight]),
+      all.map(
+        (v) => [(v as HTMLVideoElement).videoWidth, (v as HTMLVideoElement).videoHeight] as const,
+      ),
     );
     const decoded = dims.filter(([w, h]) => w > 0 && h > 0);
     expect(decoded.length).toBeGreaterThan(0);

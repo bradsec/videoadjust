@@ -32,7 +32,7 @@ export function mountFitPanel(onChange: (fit: FitSettings) => void) {
     ['blur', 'Blur'],
     ['black', 'Black'],
     ['color', 'Solid colour'],
-  ]) {
+  ] as const) {
     const option = el('option', undefined, label);
     option.value = value;
     background.append(option);

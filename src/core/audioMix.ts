@@ -161,7 +161,7 @@ class PcmReader {
           (this.next && Math.abs(this.next.timestamp - current.end) < 1 / current.rate
             ? this.next.planes[c]![0]!
             : left);
-        output[c]![i] +=
+        output[c]![i]! +=
           (left + (right - left) * fraction) * gain * (gainAt?.(timestamp + i / rate) ?? 1);
       }
     }

@@ -211,9 +211,9 @@ export function remapCrop(
 ): CropRect | null {
   const fromSize = rotatedSize(width, height, fromRotate);
   const toSize = rotatedSize(width, height, toRotate);
-  const mapPoint = (x: number, y: number) => {
+  const mapPoint = (x: number, y: number): [number, number] => {
     if (fromFlip) x = fromSize.width - x;
-    const [sourceX, sourceY] =
+    const [sourceX, sourceY]: [number, number] =
       fromRotate === 90
         ? [y, height - x]
         : fromRotate === 180
@@ -221,7 +221,7 @@ export function remapCrop(
           : fromRotate === 270
             ? [width - y, x]
             : [x, y];
-    const [nextX, nextY] =
+    const [nextX, nextY]: [number, number] =
       toRotate === 90
         ? [height - sourceY, sourceX]
         : toRotate === 180

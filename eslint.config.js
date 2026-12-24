@@ -13,6 +13,11 @@ export default tseslint.config(
     ],
   },
   js.configs.recommended,
+  {
+    files: ['src/**/*.ts', 'e2e/**/*.ts', 'tests/**/*.ts'],
+    languageOptions: { parserOptions: { project: './tsconfig.json' } },
+    rules: { '@typescript-eslint/no-floating-promises': 'error' },
+  },
   ...tseslint.configs.recommended,
   {
     files: ['src/**/*.ts', 'e2e/**/*.ts', 'tests/**/*.ts', '*.ts'],
