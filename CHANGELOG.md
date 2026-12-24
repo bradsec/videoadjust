@@ -6,7 +6,7 @@ Newest releases appear first. Version numbers match `package.json`.
 
 ### Fixed
 
-- Large MKV, WebM and MPEG-TS videos open faster, because the app no longer reads the whole file first.
+- Most large MKV, WebM and MPEG-TS videos open faster. The app measures short parts across the file instead of reading all of it, unless the parts differ too much. Browser recordings without an index still take as long as before.
 - Files with several video tracks export only the one shown in the preview, so the result stays within the target size.
 
 ## [0.31.1] - 2026-12-24
