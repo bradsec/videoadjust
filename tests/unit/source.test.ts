@@ -15,7 +15,6 @@ vi.mock('mediabunny', async (importOriginal) => ({
     getPrimaryVideoTrack = async () => mock.video;
     getPrimaryAudioTrack = async () => mock.audio;
     getAudioTracks = async () => [...mock.otherAudio, ...(mock.audio ? [mock.audio] : [])];
-    getFormat = async () => (await import('mediabunny')).MP4;
     getMimeType = async () => 'video/mp4';
     computeDuration = async () => 3;
   },

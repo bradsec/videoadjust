@@ -6,8 +6,11 @@ Newest releases appear first. Version numbers match `package.json`.
 
 ### Fixed
 
-- Most large MKV, WebM and MPEG-TS videos open faster. The app measures short parts across the file instead of reading all of it, unless the parts differ too much. Browser recordings without an index still take as long as before.
 - Files with several video tracks export only the one shown in the preview, so the result stays within the target size.
+- Updating the app reuses unchanged files, so later updates download about 0.3 MB after a small change instead of about 4 MB. A wrong file from the server is no longer kept.
+- Saved PNG and JPEG frames include the cut fade shown in the preview.
+- GIFs start on the right frame after a cut or trim in files with millisecond timestamps, such as MKV.
+- The number of changed settings no longer counts a cut or a target size more than once.
 
 ## [0.31.1] - 2026-12-24
 
