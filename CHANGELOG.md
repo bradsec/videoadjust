@@ -2,6 +2,16 @@
 
 Newest releases appear first. Version numbers match `package.json`.
 
+## [0.31.0] - 2026-12-24
+
+### Changed
+
+- GIF export and the GIF colour preview use a new built-in encoder. It is several times faster and shows colours more accurately. Files are about the same size, though some detailed clips come out larger.
+
+### Removed
+
+- The gifenc library is no longer included.
+
 ## [0.30.0] - 2026-12-24
 
 ### Added
